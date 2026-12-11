@@ -117,27 +117,27 @@ export class MemoryManager {
 
   /** Add facts as new entries. Creates the file from the template if needed. */
   add(facts: string[]): Promise<AddResult> {
-    return this.enqueue(async () => {
+    return this.enqueue<AddResult>(async () => {
       try {
         const normalized = facts.map(normalizeFact).filter(Boolean);
-        if (normalized.length === 0) return { status: 'noop' } as AddResult;
+        if (normalized.length === 0) return { status: 'noop' };
         const res = await this.applyEdit({ type: 'add', count: normalized.length }, current => {
           const r = addEntries(current, normalized, new Date().toISOString().slice(0, 10));
           return { text: r.text, ids: r.added.map(a => a.id), count: r.added.length };
         });
-        if (!res.ok) return { status: 'failed', message: res.message ?? res.reason } as AddResult;
-        return { status: 'saved', ids: res.ids ?? [] } as AddResult;
+        if (!res.ok) return { status: 'failed', message: res.message ?? res.reason };
+        return { status: 'saved', ids: res.ids ?? [] };
       } catch (e) {
-        return { status: 'failed', message: (e as Error).message } as AddResult;
+        return { status: 'failed', message: (e as Error).message };
       }
     });
   }
 
   /** Replace the text of exactly one entry. */
   update(id: string, fact: string): Promise<MemoryOpResult> {
-    return this.enqueue(async () => {
+    return this.enqueue<MemoryOpResult>(async () => {
       const normalized = normalizeFact(fact);
-      if (!id || !normalized) return { ok: false, reason: 'invalid' } as MemoryOpResult;
+      if (!id || !normalized) return { ok: false, reason: 'invalid' };
       return this.applyEdit({ type: 'update', id }, text => {
         const out = updateEntry(text, id, normalized);
         return out === null ? null : { text: out };
@@ -147,8 +147,8 @@ export class MemoryManager {
 
   /** Remove exactly one entry. */
   remove(id: string): Promise<MemoryOpResult> {
-    return this.enqueue(async () => {
-      if (!id) return { ok: false, reason: 'invalid' } as MemoryOpResult;
+    return this.enqueue<MemoryOpResult>(async () => {
+      if (!id) return { ok: false, reason: 'invalid' };
       return this.applyEdit({ type: 'remove', id }, text => {
         const out = removeEntry(text, id);
         return out === null ? null : { text: out };
@@ -163,8 +163,8 @@ export class MemoryManager {
 
   /** Remove every entry line. Headings and free text stay. */
   clearAll(): Promise<MemoryOpResult> {
-    return this.enqueue(async () => {
-      if (!(await this.app.vault.adapter.exists(this.filePath))) return { ok: true } as MemoryOpResult;
+    return this.enqueue<MemoryOpResult>(async () => {
+      if (!(await this.app.vault.adapter.exists(this.filePath))) return { ok: true };
       return this.applyEdit({ type: 'clear' }, text => ({ text: removeAllEntries(text) }));
     });
   }
@@ -174,13 +174,13 @@ export class MemoryManager {
    * This is an explicit user edit, so it is not subject to the line invariant.
    */
   saveRaw(text: string): Promise<MemoryOpResult> {
-    return this.enqueue(async () => {
+    return this.enqueue<MemoryOpResult>(async () => {
       try {
         await this.ensureFolder();
         await this.app.vault.adapter.write(this.filePath, text);
-        return { ok: true } as MemoryOpResult;
+        return { ok: true };
       } catch (e) {
-        return { ok: false, reason: 'error', message: (e as Error).message } as MemoryOpResult;
+        return { ok: false, reason: 'error', message: (e as Error).message };
       }
     });
   }

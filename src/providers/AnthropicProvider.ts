@@ -165,7 +165,7 @@ export class AnthropicProvider implements AIProvider {
         throw new Error(`Could not reach ${this.baseUrl}: ${(e as Error).message}`);
       }
       let json: unknown = null;
-      try { json = res.json; } catch { /* non-JSON body */ }
+      try { json = res.json as typeof json; } catch { /* non-JSON body */ }
       if (res.status !== 200) throw new Error(describeHttpError(res.status, json));
 
       const body = json as { data?: Array<{ id?: unknown }>; has_more?: boolean; last_id?: string } | null;
@@ -388,8 +388,9 @@ export class AnthropicProvider implements AIProvider {
       return { toolCalls: [], text: '', finishReason: 'error' };
     }
 
-    let json: { content?: AnthropicContentBlock[]; stop_reason?: string } | null = null;
-    try { json = res.json; } catch { /* non-JSON body */ }
+    type PlainReply = { content?: AnthropicContentBlock[]; stop_reason?: string };
+    let json: PlainReply | null = null;
+    try { json = res.json as PlainReply; } catch { /* non-JSON body */ }
     if (!json || !Array.isArray(json.content)) {
       onChunk({ type: 'error', error: 'The server returned a reply in an unexpected format.' });
       return { toolCalls: [], text: '', finishReason: 'error' };

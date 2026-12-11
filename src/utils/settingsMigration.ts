@@ -80,7 +80,7 @@ export function migrateSettings(stored: unknown, defaults: EngramSettings): Migr
   // v4: llama.cpp, Ollama and LM Studio became one "Local or custom server" entry.
   // The stored URL and API format already hold the user's choice; carry over key and model.
   if (from < 4) {
-    const id = settings.activeProviderId as string;
+    const id = settings.activeProviderId;
     if (id.startsWith('local_')) {
       settings.activeProviderId = 'custom';
       const keys = { ...(settings.providerApiKeys ?? {}) };
@@ -98,7 +98,7 @@ export function migrateSettings(stored: unknown, defaults: EngramSettings): Migr
 
   // v5: the Groq preset was removed. Groq keeps working as a custom cloud API: the
   // stored URL stays, and its key and model move to the custom cloud entry.
-  if (from < 5 && (settings.activeProviderId as string) === 'groq') {
+  if (from < 5 && settings.activeProviderId === 'groq') {
     settings.activeProviderId = 'custom_cloud';
     const keys = { ...(settings.providerApiKeys ?? {}) };
     if (keys.groq && !keys.custom_cloud) keys.custom_cloud = keys.groq;

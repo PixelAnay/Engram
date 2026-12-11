@@ -738,9 +738,7 @@ export class ChatView extends ItemView {
         e.stopPropagation();
         
         // Inline rename
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.className = 'engram-chat-rename-input';
+        const input = createEl('input', { type: 'text', cls: 'engram-chat-rename-input' });
         input.value = session.title;
         
         item.replaceChild(input, name);

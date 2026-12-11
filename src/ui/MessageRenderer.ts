@@ -376,12 +376,14 @@ export class MessageRenderer {
     const walkTextNodes = (node: Node) => {
       if (node.nodeType === Node.TEXT_NODE) {
         const text = node.textContent ?? '';
-        const matches = [...text.matchAll(NOTE_PATH_RE)];
+        const matches: RegExpExecArray[] = [];
+        NOTE_PATH_RE.lastIndex = 0;
+        for (let m = NOTE_PATH_RE.exec(text); m !== null; m = NOTE_PATH_RE.exec(text)) matches.push(m);
         if (matches.length === 0) return;
         const frag = createFragment();
         let lastIdx = 0;
         for (const match of matches) {
-          const start = match.index!;
+          const start = match.index;
           const end = start + match[0].length;
           const file = this.resolveFile(match[0].trim());
           if (!file) continue;

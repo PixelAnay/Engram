@@ -95974,7 +95974,10 @@ var MessageRenderer = class {
       var _a3, _b2;
       if (node.nodeType === Node.TEXT_NODE) {
         const text = (_a3 = node.textContent) != null ? _a3 : "";
-        const matches = [...text.matchAll(NOTE_PATH_RE)];
+        const matches = [];
+        NOTE_PATH_RE.lastIndex = 0;
+        for (let m = NOTE_PATH_RE.exec(text); m !== null; m = NOTE_PATH_RE.exec(text))
+          matches.push(m);
         if (matches.length === 0)
           return;
         const frag = createFragment();
@@ -97468,9 +97471,7 @@ var ChatView = class extends import_obsidian5.ItemView {
       (0, import_obsidian5.setIcon)(renameBtn, "pencil");
       renameBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        const input = document2.createElement("input");
-        input.type = "text";
-        input.className = "engram-chat-rename-input";
+        const input = createEl("input", { type: "text", cls: "engram-chat-rename-input" });
         input.value = session.title;
         item.replaceChild(input, name);
         actions.setCssStyles({ display: "none" });
