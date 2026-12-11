@@ -3,21 +3,17 @@
  * Slim orchestrator wiring all sub-components.
  */
 
-import { ItemView, WorkspaceLeaf, Notice, setIcon, TFile } from 'obsidian';
+import { ItemView, WorkspaceLeaf, Notice, setIcon, TFile, Menu } from 'obsidian';
 import type EngramPlugin from './main';
 import type { ChatMessage, StreamChunk, MessageContentPart } from './types';
-import { isPrivateHost } from './utils/hostUtils';
 import { SessionManager } from './chat/SessionManager';
-import { AttachmentHandler, type Attachment } from './chat/AttachmentHandler';
+import { ChatHistoryModal } from './ui/ChatHistoryModal';
 import { MentionAutocomplete } from './chat/MentionAutocomplete';
 import { MessageRenderer, type DisplayMessage, type ToolEvent } from './ui/MessageRenderer';
-import { TokenBudgetBar } from './ui/TokenBudgetBar';
 import { SlashCommandHandler } from './commands/SlashCommandHandler';
-import { estimateMessagesTokens } from './utils/tokenEstimator';
 import { showConfirmDialog } from './ui/ConfirmDialog';
 import { showMemoryReviewDialog } from './ui/MemoryReviewModal';
 import { findTurnUserIndex, lastAssistantIndexFrom } from './chat/turnHelpers';
-import { CONTEXT_WINDOW_TOKENS, MAX_RECENT_MESSAGES } from './constants';
 
 export const ENGRAM_VIEW_TYPE = 'engram-view';
 /** @deprecated Use ENGRAM_VIEW_TYPE */
@@ -30,18 +26,15 @@ export class ChatView extends ItemView {
   private messages: ChatMessage[] = [];
   private displayMessages: DisplayMessage[] = [];
   private isStreaming = false;
-  private pendingAttachments: Attachment[] = [];
-  /** Token estimate of the last-built system prompt (persona + memory + vault map).
-   *  Used to show accurate context usage in the token budget bar. */
-  private lastSystemTokens = 0;
+  /** True once the active chat session has been picked (after the layout is ready). */
+  private sessionsLoaded = false;
+  private closed = false;
 
   // ── Sub-components ────────────────────────────────────────────────────────
   private sessionManager!: SessionManager;
-  private attachmentHandler!: AttachmentHandler;
   private mentionAutocomplete!: MentionAutocomplete;
   private slashCommandHandler!: SlashCommandHandler;
   private messageRenderer!: MessageRenderer;
-  private tokenBudgetBar!: TokenBudgetBar;
 
   // ── DOM refs ──────────────────────────────────────────────────────────────
   private statusDot!: HTMLElement;
@@ -52,12 +45,8 @@ export class ChatView extends ItemView {
   private inputArea!: HTMLTextAreaElement;
   private sendBtn!: HTMLButtonElement;
   private stopBtn!: HTMLButtonElement;
-  private noteCountEl!: HTMLElement;
   private chatSelectBtn!: HTMLButtonElement;
-  private attachInput!: HTMLInputElement;
-  private attachmentPreviewEl!: HTMLElement;
   private permBadge!: HTMLElement;
-  private providerBadge!: HTMLElement;
   private personaBadge!: HTMLElement;
   private contextStatusEl!: HTMLElement;
   private memoryToast!: HTMLElement;
@@ -76,7 +65,6 @@ export class ChatView extends ItemView {
     this.buildUI();
 
     this.sessionManager = new SessionManager(this.plugin);
-    this.attachmentHandler = new AttachmentHandler();
     this.messageRenderer = new MessageRenderer(
       this.app,
       this.messagesContainer,
@@ -112,11 +100,20 @@ export class ChatView extends ItemView {
       () => { /* note selected */ }
     );
 
-    // Sessions are loaded once the workspace layout is ready; wait for them
+    // Obsidian waits for onOpen while it restores the saved layout ("load layout"
+    // at startup). Chats only load after the layout is ready, and the connection
+    // check is a network round trip, so neither may be awaited here.
+    void this.finishOpen();
+  }
+
+  /** Second half of onOpen: show the chat once sessions are loaded, then check the connection. */
+  private async finishOpen(): Promise<void> {
     await this.plugin.chatsReady;
+    if (this.closed) return;
     const session = this.sessionManager.initialize();
     this.messages = [...session.messages];
     this.displayMessages = MessageRenderer.buildDisplayMessages(this.messages);
+    this.sessionsLoaded = true;
 
     this.renderMessages();
     this.refreshSessionControls();
@@ -131,11 +128,11 @@ export class ChatView extends ItemView {
   }
 
   async onClose(): Promise<void> {
+    this.closed = true;
     this.plugin.providerFactory.abort();
     this.isStreaming = false;
     // Never lose the last messages: write pending chat changes now
     await this.plugin.flushAllChats();
-    this.tokenBudgetBar?.destroy();
     this.mentionAutocomplete?.destroy();
     this.slashCommandHandler?.hide();
 
@@ -155,62 +152,44 @@ export class ChatView extends ItemView {
     root.setCssStyles({ padding: '0' });
 
     // ── Header ────────────────────────────────────────────────────────────────
+    // Row 1: title + permission on the left, three icon buttons on the right.
+    // Row 2: connection dot, model, persona, and the open chat's title.
     const header = root.createDiv('engram-header');
 
     const titleRow = header.createDiv('engram-header-title-row');
     titleRow.createSpan('engram-header-title').textContent = 'Engram';
 
-    // Provider + persona badges
-    const badgeRow = header.createDiv('engram-header-badge-row');
-    this.providerBadge = badgeRow.createSpan('engram-provider-badge');
-    this.personaBadge = badgeRow.createEl('button', { cls: 'engram-persona-switcher' });
-    this.personaBadge.title = 'Switch persona';
+    // Edit permission (Read → Append → Full edit), next to the title
+    this.permBadge = titleRow.createEl('button', {
+      cls: 'engram-perm-badge',
+      attr: { title: 'AI edit permission. Click to change.' },
+    });
+    this.updatePermBadge();
+    this.permBadge.addEventListener('click', () => { void this.cyclePermission(); });
+
+    const headerActions = titleRow.createDiv('engram-header-actions');
+    const iconButton = (icon: string, label: string, onClick: (e: MouseEvent) => void): HTMLButtonElement => {
+      const btn = headerActions.createEl('button', { cls: 'engram-icon-btn', attr: { 'aria-label': label, title: label } });
+      setIcon(btn, icon);
+      btn.addEventListener('click', onClick);
+      return btn;
+    };
+    iconButton('history', 'Chat history', () => { if (!this.isStreaming) this.showChatSwitcher(); });
+    iconButton('square-pen', 'New chat', () => this.startNewChat());
+    iconButton('more-horizontal', 'More', (e) => this.showMoreMenu(e));
+
+    const metaRow = header.createDiv('engram-header-meta');
+    this.statusDot = metaRow.createSpan('engram-status-dot');
+    this.statusLabel = metaRow.createSpan('engram-status-label');
+    this.statusLabel.textContent = 'Connecting…';
+    metaRow.createSpan({ cls: 'engram-meta-sep', text: '·' });
+    this.personaBadge = metaRow.createEl('button', { cls: 'engram-persona-switcher', attr: { title: 'Switch persona' } });
     this.personaBadge.addEventListener('click', () => this.showPersonaSwitcher());
 
-    // Status row
-    const statusRow = header.createDiv('engram-header-status-row');
-    this.statusDot = statusRow.createSpan('engram-status-dot');
-    this.statusLabel = statusRow.createSpan('engram-status-label');
-    this.statusLabel.textContent = 'Connecting…';
-    this.noteCountEl = statusRow.createSpan('engram-note-count');
-
-    // Session controls
-    const sessionControls = header.createDiv('engram-chat-session-controls');
-    this.chatSelectBtn = sessionControls.createEl('button', { cls: 'engram-chat-select-btn', title: 'Switch chat' });
+    this.chatSelectBtn = metaRow.createEl('button', { cls: 'engram-chat-title-btn', attr: { title: 'Chat history' } });
     this.chatSelectBtn.addEventListener('click', () => {
       if (this.isStreaming) return;
       this.showChatSwitcher();
-    });
-
-    const newChatBtn = sessionControls.createEl('button', {
-      cls: 'engram-session-btn', text: 'New chat', title: 'Start new chat',
-    });
-    newChatBtn.addEventListener('click', () => this.startNewChat());
-
-    // Header action buttons
-    const headerActions = header.createDiv('engram-header-actions');
-
-    const refreshBtn = headerActions.createEl('button', { cls: 'engram-icon-btn', title: 'Check connection' });
-    setIcon(refreshBtn, 'refresh-cw');
-    refreshBtn.addEventListener('click', () => { void this.checkConnection(); });
-
-    const memoryBtn = headerActions.createEl('button', { cls: 'engram-icon-btn', title: 'Open memory' });
-    setIcon(memoryBtn, 'book-open');
-    memoryBtn.addEventListener('click', () => { void this.plugin.openMemoryFile(); });
-
-    const undoBtn = headerActions.createEl('button', { cls: 'engram-icon-btn', title: 'Undo last AI edit' });
-    setIcon(undoBtn, 'rotate-ccw');
-    undoBtn.addEventListener('click', () => this.showUndoPanel());
-
-    const settingsBtn = headerActions.createEl('button', { cls: 'engram-icon-btn', title: 'Settings' });
-    setIcon(settingsBtn, 'settings');
-    settingsBtn.addEventListener('click', () => {
-      // app.setting is not part of the public typings
-      const setting = (this.app as unknown as {
-        setting?: { open(): void; openTabById(id: string): void };
-      }).setting;
-      setting?.open();
-      setting?.openTabById('engram-chat');
     });
 
     // Context status + memory toast
@@ -225,8 +204,6 @@ export class ChatView extends ItemView {
 
     // ── Input bar ─────────────────────────────────────────────────────────────
     const inputBar = root.createDiv('engram-input-bar');
-    this.attachmentPreviewEl = inputBar.createDiv('engram-input-attachments');
-
     const inputWrapper = inputBar.createDiv('engram-input-wrapper');
 
     this.inputArea = inputWrapper.createEl('textarea', {
@@ -267,34 +244,18 @@ export class ChatView extends ItemView {
       this.mentionAutocomplete?.handleCursorMove();
     });
 
-    const btnGroup = inputBar.createDiv('engram-btn-group');
-
-    const attachBtn = btnGroup.createEl('button', { cls: 'engram-attach-btn', title: 'Attach files' });
-    setIcon(attachBtn, 'paperclip');
-
-    this.attachInput = btnGroup.createEl('input', {
-      attr: { type: 'file', multiple: 'true', style: 'display:none' },
+    // Send / Stop sit inside the typing box, at its right end
+    this.sendBtn = inputWrapper.createEl('button', {
+      cls: 'engram-send-btn',
+      attr: { 'aria-label': 'Send', title: 'Send (Enter)' },
     });
-    attachBtn.addEventListener('click', () => this.attachInput.click());
-    this.attachInput.addEventListener('change', (e: Event) => {
-      const input = e.target as HTMLInputElement;
-      const files = input.files;
-      if (!files) return;
-      void (async () => {
-        const newAtts = await this.attachmentHandler.processFiles(files);
-        this.pendingAttachments.push(...newAtts);
-        this.renderAttachmentPreviews();
-        input.value = '';
-      })();
-    });
-
-    btnGroup.createDiv('engram-btn-spacer');
-
-    this.sendBtn = btnGroup.createEl('button', { cls: 'engram-send-btn', text: 'Send' });
     setIcon(this.sendBtn, 'send');
     this.sendBtn.addEventListener('click', () => { void this.sendMessage(); });
 
-    this.stopBtn = btnGroup.createEl('button', { cls: 'engram-stop-btn', text: 'Stop' });
+    this.stopBtn = inputWrapper.createEl('button', {
+      cls: 'engram-stop-btn',
+      attr: { 'aria-label': 'Stop', title: 'Stop' },
+    });
     setIcon(this.stopBtn, 'square');
     this.stopBtn.setCssStyles({ display: 'none' });
     this.stopBtn.addEventListener('click', () => {
@@ -303,73 +264,44 @@ export class ChatView extends ItemView {
       this.plugin.providerFactory.abort();
       this.stopBtn.disabled = true;
     });
+  }
 
-    // ── Footer ─────────────────────────────────────────────────────────────────
-    const footer = root.createDiv('engram-footer');
+  /** Cycle the AI edit permission: Read → Append → Full edit → Read. */
+  private async cyclePermission(): Promise<void> {
+    const order = ['read_only', 'read_append', 'full_edit'] as const;
+    const current = order.indexOf(this.plugin.settings.editPermission);
+    const next = order[(current + 1) % order.length];
+    this.plugin.settings.editPermission = next;
+    await this.plugin.saveSettings();
 
-    this.permBadge = footer.createSpan('engram-perm-badge');
+    const names: Record<string, string> = {
+      read_only: 'Read Only',
+      read_append: 'Append',
+      full_edit: 'Full Edit',
+    };
+    new Notice(`Permission set to: ${names[next]}`);
     this.updatePermBadge();
-    this.permBadge.addEventListener('click', () => { void (async () => {
-      const current = this.plugin.settings.editPermission;
-      let next: 'read_only' | 'read_append' | 'full_edit';
-      if (current === 'read_only') {
-        next = 'read_append';
-      } else if (current === 'read_append') {
-        next = 'full_edit';
-      } else {
-        next = 'read_only';
-      }
-      this.plugin.settings.editPermission = next;
-      await this.plugin.saveSettings();
+  }
 
-      const names: Record<string, string> = {
-        read_only: 'Read Only',
-        read_append: 'Append',
-        full_edit: 'Full Edit',
-      };
-      new Notice(`Permission set to: ${names[next]}`);
-      this.updatePermBadge();
-    })(); });
-
-    this.tokenBudgetBar = new TokenBudgetBar(footer, CONTEXT_WINDOW_TOKENS);
-
-    // Drag & Drop support
-    let dragCounter = 0;
-    root.addEventListener('dragenter', (e: DragEvent) => {
-      e.preventDefault();
-      dragCounter++;
-      if (dragCounter === 1) {
-        root.addClass('drag-over');
-      }
-    });
-
-    root.addEventListener('dragover', (e: DragEvent) => {
-      e.preventDefault();
-    });
-
-    root.addEventListener('dragleave', (e: DragEvent) => {
-      e.preventDefault();
-      dragCounter = Math.max(0, dragCounter - 1);
-      if (dragCounter === 0) {
-        root.removeClass('drag-over');
-      }
-    });
-
-    root.addEventListener('drop', (e: DragEvent) => {
-      e.preventDefault();
-      dragCounter = 0;
-      root.removeClass('drag-over');
-      const files = e.dataTransfer?.files;
-      if (files && files.length > 0) {
-        void (async () => {
-          const newAtts = await this.attachmentHandler.processFiles(files);
-          if (newAtts.length > 0) {
-            this.pendingAttachments.push(...newAtts);
-            this.renderAttachmentPreviews();
-          }
-        })();
-      }
-    });
+  /** Overflow menu for actions that don't need a permanent button. */
+  private showMoreMenu(e: MouseEvent): void {
+    const menu = new Menu();
+    menu.addItem(i => i.setTitle('Check connection').setIcon('refresh-cw').onClick(() => { void this.checkConnection(); }));
+    menu.addItem(i => i.setTitle('Switch persona').setIcon('user-round').onClick(() => this.showPersonaSwitcher()));
+    menu.addSeparator();
+    menu.addItem(i => i.setTitle('Open memory').setIcon('book-open').onClick(() => { void this.plugin.openMemoryFile(); }));
+    menu.addItem(i => i.setTitle('Undo AI edits').setIcon('rotate-ccw').onClick(() => this.showUndoPanel()));
+    menu.addItem(i => i.setTitle('Export this chat').setIcon('file-output').onClick(() => { void this.exportConversation(); }));
+    menu.addSeparator();
+    menu.addItem(i => i.setTitle('Settings').setIcon('settings').onClick(() => {
+      // app.setting is not part of the public typings
+      const setting = (this.app as unknown as {
+        setting?: { open(): void; openTabById(id: string): void };
+      }).setting;
+      setting?.open();
+      setting?.openTabById('engram-chat');
+    }));
+    menu.showAtMouseEvent(e);
   }
 
   // ── Connection ─────────────────────────────────────────────────────────────
@@ -383,19 +315,21 @@ export class ChatView extends ItemView {
     } catch (e) {
       this.setStatus('error', (e as Error).message);
     }
-    if (this.plugin.indexer.isReady) {
-      this.noteCountEl.textContent = `${this.plugin.indexer.noteCount} notes`;
-    }
   }
 
   private setStatus(state: 'connecting' | 'connected' | 'error', info?: string): void {
     this.statusDot.className = `engram-status-dot engram-status-${state}`;
+    const model = this.plugin.settings.model || 'No model';
+    const notes = this.plugin.indexer.isReady ? ` · ${this.plugin.indexer.noteCount} notes indexed` : '';
     if (state === 'connected') {
-      this.statusLabel.textContent = info ? `Connected · ${info}` : 'Connected';
+      this.statusLabel.textContent = info || model;
+      this.statusLabel.title = `Connected · ${info || model}${notes}`;
     } else if (state === 'error') {
-      this.statusLabel.textContent = `Offline · ${info ?? ''}`;
+      this.statusLabel.textContent = 'Offline';
+      this.statusLabel.title = `${info ?? 'Not connected'}${notes}`;
     } else {
       this.statusLabel.textContent = 'Connecting…';
+      this.statusLabel.title = '';
     }
   }
 
@@ -408,33 +342,24 @@ export class ChatView extends ItemView {
     this.permBadge.textContent = labels[this.plugin.settings.editPermission] ?? '?';
   }
 
+  /** The model name lives in the status label; refresh it unless a check is running. */
   private updateProviderBadge(): void {
-    const preset = this.plugin.settings;
-    const isLocal = preset.activeProviderId === 'custom' && isPrivateHost(preset.providerBaseUrl);
-    this.providerBadge.empty();
-    const dot = this.providerBadge.createSpan('engram-provider-dot');
-    dot.addClass(isLocal ? 'engram-provider-dot--local' : 'engram-provider-dot--cloud');
-    this.providerBadge.appendText(
-      preset.model
-        ? `${preset.model}`
-        : isLocal ? 'Local AI' : 'Cloud AI'
-    );
+    if (this.statusDot.hasClass('engram-status-connected')) {
+      this.setStatus('connected', this.plugin.settings.model || this.connectedInfo);
+    }
   }
 
   private updatePersonaBadge(): void {
     const persona = this.plugin.settings.personas.find(
       p => p.id === this.plugin.settings.activePersonaId
     );
-    this.personaBadge.empty();
-    this.personaBadge.createSpan('engram-persona-name').textContent = persona?.name ?? 'Default';
+    this.personaBadge.textContent = persona?.name ?? 'Default';
   }
 
   async onSettingsUpdate(providerChanged = true): Promise<void> {
     this.updateProviderBadge();
     this.updatePersonaBadge();
     this.updatePermBadge();
-    this.tokenBudgetBar?.setMax(CONTEXT_WINDOW_TOKENS);
-    this.updateTokenBar();
     if (providerChanged) await this.checkConnection();
   }
 
@@ -446,6 +371,7 @@ export class ChatView extends ItemView {
    */
   onExternalSessionsChanged(): void {
     if (this.isStreaming) return;
+    if (!this.sessionsLoaded) { this.refreshSessionControls(); return; }
     const activeId = this.sessionManager.currentId;
     const activeStillExists = this.plugin.chatSessions.some(s => s.id === activeId);
 
@@ -466,11 +392,8 @@ export class ChatView extends ItemView {
     if (!session) return;
     this.messages = [...session.messages];
     this.displayMessages = MessageRenderer.buildDisplayMessages(this.messages);
-    this.pendingAttachments = [];
-    this.renderAttachmentPreviews();
     this.renderMessages();
     this.refreshSessionControls();
-    this.updateTokenBar();
   }
 
   private startNewChat(): void {
@@ -478,11 +401,8 @@ export class ChatView extends ItemView {
     this.sessionManager.createAndActivate();
     this.messages = [];
     this.displayMessages = [];
-    this.pendingAttachments = [];
-    this.renderAttachmentPreviews();
     this.renderMessages();
     this.refreshSessionControls();
-    this.updateTokenBar();
     this.inputArea.focus();
   }
 
@@ -494,51 +414,34 @@ export class ChatView extends ItemView {
     this.sessionManager.clearCurrentMessages();
     this.renderMessages();
     this.refreshSessionControls();
-    this.updateTokenBar();
   }
 
   private refreshSessionControls(): void {
     if (!this.chatSelectBtn) return;
-    this.chatSelectBtn.empty();
-    
-    const session = this.sessionManager.currentSession;
-    const title = session?.title ?? 'Select chat…';
-    
-    this.chatSelectBtn.createSpan({ text: title, cls: 'engram-chat-select-btn-text' });
-    const iconSpan = this.chatSelectBtn.createSpan({ cls: 'engram-chat-select-btn-icon' });
-    setIcon(iconSpan, 'chevron-down');
-
-    const has = this.sessionManager.allSessions.length > 0;
-    this.chatSelectBtn.disabled = !has || this.isStreaming;
+    const title = this.sessionManager.currentSession?.title ?? 'New chat';
+    this.chatSelectBtn.textContent = title;
+    this.chatSelectBtn.title = `${title} · Open chat history`;
+    this.chatSelectBtn.disabled = this.isStreaming;
   }
 
   // ── Send ───────────────────────────────────────────────────────────────────
 
   private async sendMessage(): Promise<void> {
     const text = this.inputArea.value.trim();
-    const hasAtts = this.pendingAttachments.length > 0;
-    if ((!text && !hasAtts) || this.isStreaming) return;
+    if (!text || this.isStreaming) return;
+    // Until the chat is loaded there is no session to save into; keep the text in the box
+    if (!this.sessionsLoaded) return;
 
     this.setStreaming(true);
 
     this.inputArea.value = '';
     this.inputArea.setCssStyles({ height: 'auto' });
 
-    const attachmentsForSend = [...this.pendingAttachments];
-    this.pendingAttachments = [];
-    this.renderAttachmentPreviews();
+    const apiContent: string | MessageContentPart[] = text;
 
-    let apiContent: string | MessageContentPart[] = text;
-    let historyContent: string | MessageContentPart[] = text;
-
-    if (attachmentsForSend.length > 0) {
-      apiContent = AttachmentHandler.buildContentParts(text, attachmentsForSend, false);
-      historyContent = AttachmentHandler.buildContentParts(text, attachmentsForSend, true);
-    }
-
-    const userDisplayMsg: DisplayMessage = { role: 'user', content: text, attachments: attachmentsForSend };
+    const userDisplayMsg: DisplayMessage = { role: 'user', content: text };
     this.displayMessages.push(userDisplayMsg);
-    this.messages.push({ role: 'user', content: historyContent, attachments: [] });
+    this.messages.push({ role: 'user', content: text });
     userDisplayMsg.sourceIndex = this.messages.length - 1;
     this.sessionManager.updateTitleFromPrompt(text);
     this.sessionManager.save(this.messages);
@@ -563,10 +466,6 @@ export class ChatView extends ItemView {
         (s) => this.showContextStatus(s),
         (paths) => { attachedNotesList = paths; }
       );
-
-      // Capture system prompt token cost for accurate token bar display.
-      // Must be done before the user message is pushed onto enriched.
-      this.lastSystemTokens = estimateMessagesTokens(enriched.filter(m => m.role === 'system'));
 
       if (attachedNotesList.length > 0) {
         const userMsg = this.messages[this.messages.length - 1];
@@ -647,7 +546,6 @@ export class ChatView extends ItemView {
       // The error bubble is shown but not part of the saved conversation
       if (turnFailed || assistantDisplay.role === 'error') this.displayMessages.push(assistantDisplay);
       this.sessionManager.save(this.messages);
-      this.updateTokenBar();
     } catch (e) {
       new Notice(`Error: ${(e as Error).message}`);
     } finally {
@@ -697,124 +595,40 @@ export class ChatView extends ItemView {
   // ── Chat switcher ──────────────────────────────────────────────────────────
 
   private showChatSwitcher(): void {
-    const document = activeDocument;
-    document.querySelectorAll('.engram-chat-overlay').forEach(el => el.remove());
-
-    const overlay = createDiv({ cls: 'engram-modal-overlay engram-chat-overlay' });
-
-    const panel = overlay.createDiv({ cls: 'engram-modal' });
-
-    const title = panel.createDiv({ cls: 'engram-modal-title' });
-    title.textContent = 'Switch Chat';
-
-    const sub = panel.createDiv({ cls: 'engram-modal-subtitle' });
-    sub.textContent = 'Select, rename, or delete conversation history.';
-
-    const list = panel.createDiv({ cls: 'engram-chat-list' });
-
-    for (const session of this.sessionManager.allSessions) {
-      const item = list.createDiv({ cls: 'engram-chat-item' });
-      if (session.id === this.sessionManager.currentId) {
-        item.addClass('is-active');
-        item.setCssStyles({ borderColor: 'var(--color-accent)' });
-      }
-
-      const name = item.createSpan({ cls: 'engram-chat-desc' });
-      name.textContent = session.title;
-      
-      name.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.switchToSession(session.id);
-        overlay.remove();
-      });
-
-      const actions = item.createDiv({ cls: 'engram-chat-item-actions' });
-
-      const renameBtn = actions.createEl('button', { cls: 'engram-chat-item-btn' });
-      renameBtn.title = 'Rename chat';
-      setIcon(renameBtn, 'pencil');
-      
-      renameBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        
-        // Inline rename
-        const input = createEl('input', { type: 'text', cls: 'engram-chat-rename-input' });
-        input.value = session.title;
-        
-        item.replaceChild(input, name);
-        actions.setCssStyles({ display: 'none' });
-        
-        input.focus();
-        input.select();
-        
-        let saved = false;
-        const saveRename = () => {
-          if (saved) return;
-          saved = true;
-          const newTitle = input.value.trim();
-          if (newTitle && newTitle !== session.title) {
-            session.title = newTitle;
-            session.updatedAt = Date.now();
-            this.plugin.upsertChatSession(session);
-            this.refreshSessionControls();
-          }
-          this.showChatSwitcher();
-        };
-
-        input.addEventListener('keydown', (ke) => {
-          if (ke.key === 'Enter') {
-            input.removeEventListener('blur', saveRename);
-            saveRename();
-          } else if (ke.key === 'Escape') {
-            saved = true;
-            input.removeEventListener('blur', saveRename);
-            this.showChatSwitcher();
-          }
+    new ChatHistoryModal(this.app, {
+      getSessions: () => this.plugin.chatSessions,
+      getActiveId: () => this.sessionManager.currentId,
+      open: (id) => this.switchToSession(id),
+      newChat: () => this.startNewChat(),
+      rename: (id, title) => {
+        this.sessionManager.rename(id, title);
+        this.refreshSessionControls();
+      },
+      setPinned: (id, pinned) => this.sessionManager.setPinned(id, pinned),
+      exportChat: (id) => this.exportConversation(id),
+      remove: async (id) => {
+        const session = this.plugin.chatSessions.find(s => s.id === id);
+        if (!session) return false;
+        const confirmed = await showConfirmDialog(this.app, {
+          title: 'Delete chat',
+          message: `Delete "${session.title}"? This cannot be undone.`,
+          confirmLabel: 'Delete',
+          cancelLabel: 'Cancel',
+          danger: true,
         });
-
-        input.addEventListener('blur', saveRename);
-      });
-
-      const deleteBtn = actions.createEl('button', { cls: 'engram-chat-item-btn is-danger' });
-      deleteBtn.title = 'Delete chat';
-      setIcon(deleteBtn, 'trash-2');
-      deleteBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        void (async () => {
-          const confirmed = await showConfirmDialog(this.app, {
-            title: 'Delete Chat',
-            message: `Are you sure you want to delete chat "${session.title}"?`,
-            confirmLabel: 'Delete',
-            cancelLabel: 'Cancel',
-            danger: true,
-          });
-          if (confirmed) {
-            const next = this.sessionManager.delete(session.id);
-            // Only reload the conversation if the ACTIVE chat was the one deleted
-            if (next) {
-              this.messages = [...next.messages];
-              this.displayMessages = MessageRenderer.buildDisplayMessages(this.messages);
-              this.pendingAttachments = [];
-              this.renderMessages();
-              this.updateTokenBar();
-            }
-            this.refreshSessionControls();
-
-            this.showChatSwitcher();
-          }
-        })();
-      });
-    }
-
-    const closeBtn = panel.createEl('button', { cls: 'engram-modal-cancel' });
-    closeBtn.textContent = 'Close';
-    closeBtn.setCssStyles({ marginTop: '8px' });
-    closeBtn.addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', (e) => { if (e.target === overlay) overlay.remove(); });
-
-    document.body.appendChild(overlay);
+        if (!confirmed) return false;
+        const next = this.sessionManager.delete(id);
+        // Only reload the conversation if the ACTIVE chat was the one deleted
+        if (next) {
+          this.messages = [...next.messages];
+          this.displayMessages = MessageRenderer.buildDisplayMessages(this.messages);
+          this.renderMessages();
+        }
+        this.refreshSessionControls();
+        return true;
+      },
+    }).open();
   }
-
   // ── Persona switcher ───────────────────────────────────────────────────────
 
   private showPersonaSwitcher(): void {
@@ -867,9 +681,14 @@ export class ChatView extends ItemView {
 
   // ── Export ─────────────────────────────────────────────────────────────────
 
-  private async exportConversation(): Promise<void> {
-    if (this.messages.length === 0) { new Notice('Nothing to export'); return; }
-    const session = this.sessionManager.currentSession;
+  /** Export a chat (the open one by default) to a note in the Exports folder. */
+  private async exportConversation(id?: string): Promise<void> {
+    const isCurrent = !id || id === this.sessionManager.currentId;
+    const session = isCurrent
+      ? this.sessionManager.currentSession
+      : this.plugin.chatSessions.find(s => s.id === id);
+    const messages = isCurrent ? this.messages : (session?.messages ?? []);
+    if (messages.length === 0) { new Notice('Nothing to export'); return; }
     const title = session?.title ?? 'Conversation';
     const date = new Date().toISOString().slice(0, 10);
     // Sanitize title to remove path-unsafe characters (M-03)
@@ -877,7 +696,7 @@ export class ChatView extends ItemView {
     const path = `Exports/${sanitizedTitle} ${date}.md`;
 
     let content = `# ${title}\n*Exported ${date}*\n\n`;
-    for (const msg of this.messages.filter(m => m.role !== 'system')) {
+    for (const msg of messages.filter(m => m.role !== 'system')) {
       const role = msg.role === 'user' ? '**You**' : '**Engram**';
       const text = typeof msg.content === 'string' ? msg.content : '[attachment]';
       content += `${role}: ${text}\n\n`;
@@ -984,10 +803,8 @@ export class ChatView extends ItemView {
     this.inputArea.focus();
     this.inputArea.setCssStyles({ height: 'auto' });
     this.inputArea.setCssStyles({ height: this.inputArea.scrollHeight + 'px' });
-    if (msg.attachments) { this.pendingAttachments = [...msg.attachments]; this.renderAttachmentPreviews(); }
     this.renderMessages();
     this.sessionManager.save(this.messages);
-    this.updateTokenBar();
   }
 
   private async regenerateMessage(msg: DisplayMessage): Promise<void> {
@@ -1045,19 +862,6 @@ export class ChatView extends ItemView {
     this.contextStatusEl.textContent = '';
   }
 
-  private updateTokenBar(): void {
-    // Show the token count that will actually be sent to the API on the NEXT turn:
-    //   • system prompt (persona + memory + vault map) — captured after last build
-    //   • recent chat messages (capped at maxRecentMessages, same as the API payload)
-    // This gives an accurate picture of real context-window usage, not just history size.
-    const maxRecent = MAX_RECENT_MESSAGES;
-    const recentMessages = this.messages.slice(-maxRecent);
-    const chatTokens = estimateMessagesTokens(recentMessages);
-    const used = chatTokens + this.lastSystemTokens;
-    this.tokenBudgetBar?.setMax(CONTEXT_WINDOW_TOKENS);
-    this.tokenBudgetBar?.update(used);
-  }
-
   private setStreaming(streaming: boolean): void {
     this.isStreaming = streaming;
     this.sendBtn.setCssStyles({ display: streaming ? 'none' : 'flex' });
@@ -1071,20 +875,6 @@ export class ChatView extends ItemView {
       this.updateProviderBadge();
       this.updatePersonaBadge();
     }
-  }
-
-  private renderAttachmentPreviews(): void {
-    this.attachmentPreviewEl.empty();
-    this.pendingAttachments.forEach((att, i) => {
-      const chip = this.attachmentPreviewEl.createDiv('engram-attachment-chip');
-      chip.createSpan('engram-attachment-name').textContent = att.name;
-      const removeBtn = chip.createSpan('engram-attachment-remove');
-      setIcon(removeBtn, 'x');
-      removeBtn.addEventListener('click', () => {
-        this.pendingAttachments.splice(i, 1);
-        this.renderAttachmentPreviews();
-      });
-    });
   }
 
   private scrollToBottom(): void {

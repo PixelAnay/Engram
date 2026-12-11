@@ -68,9 +68,12 @@ export default class EngramPlugin extends Plugin {
     // has finished loading the vault (sync may still be delivering files before that).
     this.app.workspace.onLayoutReady(() => { void this.onLayoutReadyInit(); });
 
-    // Make sure unsaved chat messages reach disk when Obsidian quits
+    // Make sure unsaved chat messages reach disk when Obsidian quits. Only add a
+    // task when there is something to write: any task at all makes Obsidian
+    // cancel the close, show "Saving...", and close the window again afterwards.
     this.registerEvent(
       this.app.workspace.on('quit', (tasks) => {
+        if (!this.chatService.hasPending()) return;
         if (tasks?.add) tasks.add(() => this.flushAllChats());
         else void this.flushAllChats();
       })

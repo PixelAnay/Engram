@@ -1,6 +1,6 @@
 {
   "name": "engram-chat",
-  "version": "5.1.1",
+  "version": "5.2.0",
   "description": "Sidebar chat powered by your local LLM with full vault context",
   "main": "main.js",
   "scripts": {
@@ -26,9 +26,5 @@
     "tslib": "2.4.0",
     "typescript": "4.7.4",
     "vitest": "^3.2.7"
-  },
-  "dependencies": {
-    "pdf-parse": "^2.4.5",
-    "pdfjs-dist": "^6.5.438"
   }
 }

@@ -126,6 +126,8 @@ export interface ChatSession {
   createdAt: number;
   updatedAt: number;
   messages: ChatMessage[];
+  /** Shown at the top of the chat history explorer. */
+  pinned?: boolean;
   /** Schema version for forward-compatible migration. Current: 1 */
   schemaVersion?: number;
 }

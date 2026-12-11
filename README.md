@@ -22,7 +22,6 @@
 - Finds notes by meaning, so a question about "times I felt disconnected" can surface a journal entry that never uses those words.
 - Reads, creates, edits, moves and deletes notes for you, inside the permission you pick.
 - Works with a model on your own computer or with a cloud provider.
-- Takes images and PDFs. PDFs are rendered on your machine.
 
 ## Install
 

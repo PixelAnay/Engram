@@ -164,6 +164,7 @@ export class SlashCommandHandler {
 
       const text = item.createDiv('engram-slash-item-text');
       text.createSpan('engram-slash-item-name').textContent = cmd.label;
+      text.appendText(' ');
       text.createSpan('engram-slash-item-desc').textContent = cmd.desc;
 
       item.addEventListener('mousedown', (e) => {

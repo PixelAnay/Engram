@@ -23,14 +23,11 @@ export class SessionManager {
     return this.plugin.chatSessions.find(s => s.id === this.currentChatId);
   }
 
-  /** Initialize: load most recent session or create a fresh one. */
+  /**
+   * Initialize: always start on a fresh, empty chat. Earlier chats stay in the
+   * chat list. An empty chat has no file, so this writes nothing to disk.
+   */
   initialize(): ChatSession {
-    this.cleanEmptySessions();
-    const first = this.plugin.chatSessions[0];
-    if (first) {
-      this.currentChatId = first.id;
-      return first;
-    }
     return this.createAndActivate();
   }
 
@@ -105,6 +102,7 @@ export class SessionManager {
     const now = Date.now();
 
     this.plugin.upsertChatSession({
+      ...existing,
       id: this.currentChatId,
       title,
       createdAt: existing?.createdAt ?? now,
@@ -127,6 +125,23 @@ export class SessionManager {
     session.title = chars.length > 48 ? `${chars.slice(0, 48).join('')}…` : normalized;
     session.updatedAt = Date.now();
     this.plugin.upsertChatSession(session);
+  }
+
+  /** Rename any chat. */
+  rename(id: string, title: string): ChatSession | null {
+    const session = this.plugin.chatSessions.find(s => s.id === id);
+    const clean = title.trim();
+    if (!session || !clean) return null;
+    const updated: ChatSession = { ...session, title: clean };
+    this.plugin.upsertChatSession(updated);
+    return updated;
+  }
+
+  /** Pin or unpin a chat (pinned chats are listed first in the history explorer). */
+  setPinned(id: string, pinned: boolean): void {
+    const session = this.plugin.chatSessions.find(s => s.id === id);
+    if (!session) return;
+    this.plugin.upsertChatSession({ ...session, pinned });
   }
 
   /**

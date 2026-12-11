@@ -173,6 +173,7 @@ export class ChatHistoryStore {
       title: session.title,
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
+      ...(session.pinned ? { pinned: true } : {}),
       messages: session.messages,
     };
   }
@@ -213,6 +214,7 @@ export class ChatHistoryStore {
       title: typeof raw.title === 'string' && raw.title.trim() ? raw.title : 'New chat',
       createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
       updatedAt: typeof raw.updatedAt === 'number' ? raw.updatedAt : Date.now(),
+      ...(raw.pinned === true ? { pinned: true } : {}),
       messages: sanitizedMessages,
     };
   }
