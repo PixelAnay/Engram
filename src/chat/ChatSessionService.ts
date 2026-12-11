@@ -103,6 +103,23 @@ export class ChatSessionService {
     return id === undefined ? this.pending.size > 0 : this.pending.has(id);
   }
 
+  /**
+   * Add chats restored from a backup. A chat whose id already exists is left
+   * alone (never overwritten). Returns how many were added.
+   */
+  addImported(imported: ChatSession[]): number {
+    const have = new Set(this.sessions.map(s => s.id));
+    let added = 0;
+    for (const session of imported) {
+      if (have.has(session.id)) continue;
+      have.add(session.id);
+      this.upsert(session);
+      added++;
+    }
+    if (added > 0) this.opts.onChanged();
+    return added;
+  }
+
   // ── Reads ─────────────────────────────────────────────────────────────────
 
   /** Load every session from storage into memory. Called once on plugin load. */

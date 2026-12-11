@@ -27,7 +27,7 @@ __export(main_exports, {
   default: () => EngramPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian17 = require("obsidian");
+var import_obsidian19 = require("obsidian");
 
 // src/ChatView.ts
 var import_obsidian5 = require("obsidian");
@@ -1699,6 +1699,7 @@ var ChatView = class extends import_obsidian5.ItemView {
       () => {
       }
     );
+    this.watchMobileKeyboard();
     void this.finishOpen();
   }
   /** Second half of onOpen: show the chat once sessions are loaded, then check the connection. */
@@ -1720,6 +1721,56 @@ var ChatView = class extends import_obsidian5.ItemView {
   getActiveSessionId() {
     var _a, _b;
     return (_b = (_a = this.sessionManager) == null ? void 0 : _a.currentId) != null ? _b : "";
+  }
+  /**
+   * Keep the typing box above the on-screen keyboard on phones and tablets.
+   * Obsidian shrinks its main area for the keyboard, but not the side drawers
+   * (fixed height), which is where this view usually lives on a phone. So
+   * measure how far the keyboard reaches into this view and pad the view's
+   * bottom by exactly that much. Where Obsidian already made room, the overlap
+   * is 0 and nothing changes.
+   */
+  watchMobileKeyboard() {
+    if (!import_obsidian5.Platform.isMobile)
+      return;
+    const root = this.containerEl.children[1];
+    const update = (eventHeight) => {
+      const cssHeight = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue("--keyboard-height")
+      ) || 0;
+      const keyboard = eventHeight != null ? eventHeight : cssHeight;
+      const vv = window.visualViewport;
+      const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const keyboardTop = keyboard > 0 ? Math.min(visibleBottom, window.innerHeight - keyboard) : visibleBottom;
+      root.setCssProps({ "--engram-keyboard-offset": "0px" });
+      const overlap = Math.max(0, root.getBoundingClientRect().bottom - keyboardTop);
+      root.setCssProps({ "--engram-keyboard-offset": `${Math.round(overlap)}px` });
+      root.toggleClass("engram-keyboard-open", overlap > 0);
+      if (overlap > 0 && activeDocument.activeElement === this.inputArea)
+        this.scrollToBottom();
+    };
+    const onShow = (e) => {
+      const h = e.keyboardHeight;
+      update(typeof h === "number" ? h : void 0);
+      window.setTimeout(() => update(), 350);
+    };
+    const onHide = () => {
+      update(0);
+      window.setTimeout(() => update(), 350);
+    };
+    this.registerDomEvent(window, "keyboardWillShow", onShow);
+    this.registerDomEvent(window, "keyboardDidShow", onShow);
+    this.registerDomEvent(window, "keyboardWillHide", onHide);
+    this.registerDomEvent(window, "keyboardDidHide", onHide);
+    this.registerDomEvent(window, "resize", () => update());
+    if (window.visualViewport) {
+      const vv = window.visualViewport;
+      const onVv = () => update();
+      vv.addEventListener("resize", onVv);
+      this.register(() => vv.removeEventListener("resize", onVv));
+    }
+    this.registerDomEvent(this.inputArea, "focus", () => window.setTimeout(() => update(), 400));
+    this.registerDomEvent(this.inputArea, "blur", () => window.setTimeout(() => update(), 400));
   }
   async onClose() {
     var _a, _b;
@@ -1803,6 +1854,8 @@ var ChatView = class extends import_obsidian5.ItemView {
       if ((_b = this.mentionAutocomplete) == null ? void 0 : _b.handleKeydown(e))
         return;
       if (e.key === "Enter" && !e.shiftKey) {
+        if (import_obsidian5.Platform.isPhone)
+          return;
         e.preventDefault();
         if (!this.isStreaming)
           void this.sendMessage();
@@ -1874,6 +1927,8 @@ var ChatView = class extends import_obsidian5.ItemView {
     menu.addItem((i) => i.setTitle("Export this chat").setIcon("file-output").onClick(() => {
       void this.exportConversation();
     }));
+    menu.addItem((i) => i.setTitle("Back up memory and chats").setIcon("archive").onClick(() => this.plugin.startBackup()));
+    menu.addItem((i) => i.setTitle("Import from a backup").setIcon("archive-restore").onClick(() => this.plugin.startRestore()));
     menu.addSeparator();
     menu.addItem((i) => i.setTitle("Settings").setIcon("settings").onClick(() => {
       const setting = this.app.setting;
@@ -2187,8 +2242,8 @@ var ChatView = class extends import_obsidian5.ItemView {
   }
   // ── Persona switcher ───────────────────────────────────────────────────────
   showPersonaSwitcher() {
-    const document = activeDocument;
-    document.querySelectorAll(".engram-persona-overlay").forEach((el) => el.remove());
+    const document2 = activeDocument;
+    document2.querySelectorAll(".engram-persona-overlay").forEach((el) => el.remove());
     const overlay = createDiv({ cls: "engram-modal-overlay engram-persona-overlay" });
     const panel = overlay.createDiv({ cls: "engram-modal" });
     const title = panel.createDiv({ cls: "engram-modal-title" });
@@ -2224,7 +2279,7 @@ var ChatView = class extends import_obsidian5.ItemView {
       if (e.target === overlay)
         overlay.remove();
     });
-    document.body.appendChild(overlay);
+    document2.body.appendChild(overlay);
   }
   // ── Export ─────────────────────────────────────────────────────────────────
   /** Export a chat (the open one by default) to a note in the Exports folder. */
@@ -2269,13 +2324,13 @@ var ChatView = class extends import_obsidian5.ItemView {
   }
   // ── Undo panel ────────────────────────────────────────────────────────────
   showUndoPanel() {
-    const document = activeDocument;
+    const document2 = activeDocument;
     const history = this.plugin.toolExecutor.undoHistory;
     if (history.length === 0) {
       new import_obsidian5.Notice("Nothing to undo");
       return;
     }
-    document.querySelectorAll(".engram-undo-panel-overlay").forEach((el) => el.remove());
+    document2.querySelectorAll(".engram-undo-panel-overlay").forEach((el) => el.remove());
     const overlay = createDiv({ cls: "engram-modal-overlay engram-undo-panel-overlay" });
     const panel = overlay.createDiv({ cls: "engram-modal engram-undo-panel" });
     const title = panel.createDiv({ cls: "engram-modal-title" });
@@ -2307,7 +2362,7 @@ var ChatView = class extends import_obsidian5.ItemView {
       if (e.target === overlay)
         overlay.remove();
     });
-    document.body.appendChild(overlay);
+    document2.body.appendChild(overlay);
   }
   // ── Rendering ─────────────────────────────────────────────────────────────
   renderMessages() {
@@ -5836,6 +5891,16 @@ var EngramSettingTab = class extends import_obsidian14.PluginSettingTab {
         void this.plugin.openMemoryFile();
       })
     );
+    new import_obsidian14.Setting(containerEl).setName("Back up memory and chats").setDesc("Choose a folder in your vault. Engram creates a dated backup folder there with your memory and every chat as notes. Do this before uninstalling the plugin: uninstalling deletes its data. Settings and API keys are not included.").addButton(
+      (btn) => btn.setButtonText("Back up now").onClick(() => {
+        this.plugin.startBackup();
+      })
+    );
+    new import_obsidian14.Setting(containerEl).setName("Import from a backup").setDesc("Pick an Engram backup folder in your vault. Chats you already have are skipped and known memory facts are not repeated, so nothing is overwritten.").addButton(
+      (btn) => btn.setButtonText("Import").onClick(() => {
+        this.plugin.startRestore();
+      })
+    );
     new import_obsidian14.Setting(containerEl).setName("Max memory tokens").setDesc("Maximum memory sent to the model per message. The memory file itself is never trimmed.").addText(
       (text) => text.setPlaceholder("4000").setValue(String(this.plugin.settings.maxMemoryTokens)).onChange(async (value) => {
         const parsed = Number.parseInt(value.trim(), 10);
@@ -6262,6 +6327,8 @@ var import_obsidian15 = require("obsidian");
 var SCHEMA_VERSION = 1;
 var ChatHistoryStore = class {
   constructor(app, folderPath) {
+    /** Chats whose leftover .bak file (from older versions) has already been looked for. */
+    this.cleanedLegacy = /* @__PURE__ */ new Set();
     this.app = app;
     this.folderPath = (0, import_obsidian15.normalizePath)(folderPath);
   }
@@ -6284,31 +6351,11 @@ var ChatHistoryStore = class {
       if (!filePath.endsWith(".json"))
         continue;
       try {
-        let raw = "";
-        try {
-          raw = await adapter.read(filePath);
-          const parsed = JSON.parse(raw);
-          const session = this.deserialize(parsed);
-          if (session) {
-            sessions.push(session);
-            continue;
-          }
-          throw new Error("invalid session shape");
-        } catch (e) {
-          console.warn(`[Engram] Primary file "${filePath}" corrupt, attempting recovery from .bak:`, e);
-          const bakPath = `${filePath}.bak`;
-          if (await adapter.exists(bakPath)) {
-            raw = await adapter.read(bakPath);
-            const parsed = JSON.parse(raw);
-            const session = this.deserialize(parsed);
-            if (session) {
-              sessions.push(session);
-              await adapter.write(filePath, raw);
-              continue;
-            }
-          }
-          throw e;
-        }
+        const session = this.deserialize(JSON.parse(await adapter.read(filePath)));
+        if (session)
+          sessions.push(session);
+        else
+          console.warn(`[Engram] ChatHistoryStore: skipping "${filePath}" (not a chat file)`);
       } catch (e) {
         console.warn(`[Engram] ChatHistoryStore: skipping corrupt file "${filePath}":`, e);
       }
@@ -6319,27 +6366,18 @@ var ChatHistoryStore = class {
     await this.ensureFolder();
     const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(session.id);
-    if (await adapter.exists(filePath)) {
+    if (!this.cleanedLegacy.has(session.id)) {
+      this.cleanedLegacy.add(session.id);
+      const bakPath = `${filePath}.bak`;
       try {
-        const current = await adapter.read(filePath);
-        if (current && current.trim().length > 0) {
-          await adapter.write(`${filePath}.bak`, current);
-          try {
-            const parsed = JSON.parse(current);
-            if (parsed && typeof parsed.createdAt === "number") {
-              session.createdAt = Math.min(session.createdAt, parsed.createdAt);
-            }
-          } catch (e) {
-          }
-        }
-      } catch (err) {
-        console.warn(`[Engram] Failed to create session backup for ${session.id}:`, err);
+        if (await adapter.exists(bakPath))
+          await adapter.remove(bakPath);
+      } catch (e) {
       }
     }
-    const content = JSON.stringify(this.serialize(session), null, 2);
-    await adapter.write(filePath, content);
+    await adapter.write(filePath, JSON.stringify(this.serialize(session), null, 2));
   }
-  /** Delete the stored file for a session (and its backup, if any). */
+  /** Delete the stored file for a session (and a leftover .bak from older versions, if any). */
   async delete(id) {
     const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(id);
@@ -6517,6 +6555,24 @@ var ChatSessionService = class {
   }
   hasPending(id) {
     return id === void 0 ? this.pending.size > 0 : this.pending.has(id);
+  }
+  /**
+   * Add chats restored from a backup. A chat whose id already exists is left
+   * alone (never overwritten). Returns how many were added.
+   */
+  addImported(imported) {
+    const have = new Set(this.sessions.map((s) => s.id));
+    let added = 0;
+    for (const session of imported) {
+      if (have.has(session.id))
+        continue;
+      have.add(session.id);
+      this.upsert(session);
+      added++;
+    }
+    if (added > 0)
+      this.opts.onChanged();
+    return added;
   }
   // ── Reads ─────────────────────────────────────────────────────────────────
   /** Load every session from storage into memory. Called once on plugin load. */
@@ -6725,8 +6781,201 @@ async function showMemoryEditor(app, memory) {
   new MemoryEditorModal(app, memory, text).open();
 }
 
+// src/ui/FolderPickerModal.ts
+var import_obsidian17 = require("obsidian");
+var ROOT_LABEL = "/ (vault root)";
+var FolderPickerModal = class extends import_obsidian17.FuzzySuggestModal {
+  constructor(app, onChoose, opts = {}) {
+    var _a;
+    super(app);
+    this.onChoose = onChoose;
+    this.opts = opts;
+    this.setPlaceholder((_a = opts.placeholder) != null ? _a : "Choose where to create the backup folder\u2026");
+    this.setInstructions([{ command: "\u2191\u2193", purpose: "navigate" }, { command: "\u21B5", purpose: "select" }, { command: "esc", purpose: "cancel" }]);
+  }
+  getItems() {
+    const folders = this.app.vault.getAllLoadedFiles().filter((f) => f instanceof import_obsidian17.TFolder && !f.isRoot() && !f.path.split("/").some((p) => p.startsWith("."))).filter((f) => !this.opts.nameFilter || this.opts.nameFilter(f.name)).map((f) => f.path).sort((a, b) => a.localeCompare(b));
+    return this.opts.includeRoot === false ? folders : ["", ...folders];
+  }
+  getItemText(path) {
+    return path === "" ? ROOT_LABEL : path;
+  }
+  onChooseItem(path) {
+    this.onChoose(path);
+  }
+};
+
+// src/backup/BackupService.ts
+function messageText2(msg) {
+  if (typeof msg.content === "string")
+    return msg.content;
+  if (Array.isArray(msg.content)) {
+    return msg.content.filter((p) => p && p.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n");
+  }
+  return "";
+}
+function safeName(name, fallback = "Chat") {
+  const cleaned = name.replace(/[\\/:*?"<>|#^[\]]/g, "-").replace(/\s+/g, " ").trim().replace(/^\.+/, "").slice(0, 80).trim();
+  return cleaned || fallback;
+}
+function stamp(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}-${p(d.getMinutes())}`;
+}
+function join(parent, name) {
+  const base = parent === "" || parent === "/" ? "" : parent.replace(/\/+$/, "");
+  return base ? `${base}/${name}` : name;
+}
+var LABEL_LINE = /^(?=\*\*(?:You|Engram)\*\*: )/gm;
+function chatToMarkdown(session) {
+  const lines = [
+    "---",
+    `engram_id: ${session.id}`,
+    `engram_created: ${session.createdAt}`,
+    `engram_updated: ${session.updatedAt}`,
+    ...session.pinned ? ["engram_pinned: true"] : [],
+    "---",
+    `# ${session.title}`,
+    `*Started ${new Date(session.createdAt).toLocaleString()} \xB7 Last message ${new Date(session.updatedAt).toLocaleString()}*`,
+    ""
+  ];
+  for (const msg of session.messages) {
+    if (msg.role !== "user" && msg.role !== "assistant")
+      continue;
+    const text = messageText2(msg).trim();
+    if (!text)
+      continue;
+    lines.push(`**${msg.role === "user" ? "You" : "Engram"}**: ${text.replace(LABEL_LINE, "\\")}`, "");
+  }
+  return lines.join("\n");
+}
+async function backupToVault(app, parentFolder, memoryText, sessions, now = new Date()) {
+  const vault = app.vault;
+  const exists = (path) => vault.getAbstractFileByPath(path) !== null;
+  const baseName = `Engram backup ${stamp(now)}`;
+  let folder = join(parentFolder, baseName);
+  for (let n = 2; exists(folder); n++)
+    folder = join(parentFolder, `${baseName} (${n})`);
+  await vault.createFolder(folder);
+  const hasMemory = memoryText.trim().length > 0;
+  if (hasMemory)
+    await vault.create(join(folder, "Memory.md"), memoryText);
+  const chats = sessions.filter((s) => s.messages.some((m) => (m.role === "user" || m.role === "assistant") && messageText2(m).trim()));
+  if (chats.length > 0) {
+    const chatFolder = join(folder, "Chats");
+    await vault.createFolder(chatFolder);
+    const used = /* @__PURE__ */ new Set();
+    for (const session of chats) {
+      const prefix = new Date(session.updatedAt).toISOString().slice(0, 10);
+      const name = safeName(`${prefix} ${session.title}`);
+      let candidate = name;
+      for (let n = 2; used.has(candidate.toLowerCase()); n++)
+        candidate = `${name} (${n})`;
+      used.add(candidate.toLowerCase());
+      await vault.create(join(chatFolder, `${candidate}.md`), chatToMarkdown(session));
+    }
+  }
+  return { folder, chats: chats.length, memory: hasMemory };
+}
+
+// src/backup/RestoreService.ts
+var import_obsidian18 = require("obsidian");
+var LABEL = /^\*\*(You|Engram)\*\*: ?(.*)$/;
+var ESCAPED_LABEL = /^\\(?=\*\*(?:You|Engram)\*\*: )/gm;
+function isBackupFolderName(name) {
+  return name.startsWith("Engram backup");
+}
+function parseChatNote(text) {
+  var _a, _b;
+  const norm = text.replace(/\r\n/g, "\n");
+  const fm = /^---\n([\s\S]*?)\n---\n/.exec(norm);
+  if (!fm)
+    return null;
+  const field = (name) => {
+    var _a2;
+    return (_a2 = new RegExp(`^${name}:\\s*(.+?)\\s*$`, "m").exec(fm[1])) == null ? void 0 : _a2[1];
+  };
+  const id = field("engram_id");
+  if (!id)
+    return null;
+  const num = (v, fallback) => {
+    const n = v === void 0 ? NaN : Number(v);
+    return Number.isFinite(n) ? n : fallback;
+  };
+  const body = norm.slice(fm[0].length);
+  const lines = body.split("\n");
+  let title = "Restored chat";
+  let start = 0;
+  if ((_a = lines[0]) == null ? void 0 : _a.startsWith("# ")) {
+    title = lines[0].slice(2).trim() || title;
+    start = 1;
+  }
+  if (/^\*Started /.test((_b = lines[start]) != null ? _b : ""))
+    start++;
+  const messages = [];
+  let role = null;
+  let buf = [];
+  const flush = () => {
+    if (!role)
+      return;
+    const content = buf.join("\n").trim().replace(ESCAPED_LABEL, "");
+    if (content)
+      messages.push({ role, content });
+  };
+  for (const line of lines.slice(start)) {
+    const m = LABEL.exec(line);
+    if (m) {
+      flush();
+      role = m[1] === "You" ? "user" : "assistant";
+      buf = [m[2]];
+    } else if (role) {
+      buf.push(line);
+    }
+  }
+  flush();
+  if (messages.length === 0)
+    return null;
+  const now = Date.now();
+  const createdAt = num(field("engram_created"), now);
+  return {
+    id,
+    title,
+    createdAt,
+    updatedAt: num(field("engram_updated"), createdAt),
+    ...field("engram_pinned") === "true" ? { pinned: true } : {},
+    messages
+  };
+}
+async function readBackup(app, folderPath) {
+  const folder = app.vault.getAbstractFileByPath(folderPath);
+  if (!(folder instanceof import_obsidian18.TFolder))
+    throw new Error(`"${folderPath}" is not a folder in this vault.`);
+  let memory = "";
+  const memoryFile = app.vault.getAbstractFileByPath(`${folderPath}/Memory.md`);
+  if (memoryFile instanceof import_obsidian18.TFile)
+    memory = await app.vault.read(memoryFile);
+  const sessions = [];
+  const skipped = [];
+  const chatFolder = app.vault.getAbstractFileByPath(`${folderPath}/Chats`);
+  if (chatFolder instanceof import_obsidian18.TFolder) {
+    for (const child of chatFolder.children) {
+      if (!(child instanceof import_obsidian18.TFile) || child.extension !== "md")
+        continue;
+      const session = parseChatNote(await app.vault.read(child));
+      if (session)
+        sessions.push(session);
+      else
+        skipped.push(child.name);
+    }
+  }
+  if (!memory.trim() && sessions.length === 0) {
+    throw new Error("This folder has no Engram memory or chats to import.");
+  }
+  return { memory, sessions, skipped };
+}
+
 // src/main.ts
-var EngramPlugin = class extends import_obsidian17.Plugin {
+var EngramPlugin = class extends import_obsidian19.Plugin {
   constructor() {
     super(...arguments);
     this.dataStore = new PluginDataStore(this);
@@ -6783,6 +7032,16 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
       callback: () => this.rebuildIndex()
     });
     this.addCommand({
+      id: "engram-backup",
+      name: "Back up memory and chats to the vault",
+      callback: () => this.startBackup()
+    });
+    this.addCommand({
+      id: "engram-restore",
+      name: "Import memory and chats from a backup",
+      callback: () => this.startRestore()
+    });
+    this.addCommand({
       id: "engram-open-memory",
       name: "Open memory",
       callback: () => this.openMemoryFile()
@@ -6794,7 +7053,7 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
     this.memoryManager.markReady();
     await this.migrateLegacyMemory();
     for (const message of this.pendingMigrationMessages)
-      new import_obsidian17.Notice(message, 15e3);
+      new import_obsidian19.Notice(message, 15e3);
     this.pendingMigrationMessages = [];
     try {
       await this.chatHistoryStore.initialize();
@@ -6887,10 +7146,10 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
       const adapter = this.app.vault.adapter;
       if (legacy && !await adapter.exists(this.memoryManager.path)) {
         const file = this.app.vault.getAbstractFileByPath(normalisePath(legacy));
-        if (file instanceof import_obsidian17.TFile) {
+        if (file instanceof import_obsidian19.TFile) {
           const res = await this.memoryManager.saveRaw(await this.app.vault.read(file));
           if (res.ok) {
-            new import_obsidian17.Notice(
+            new import_obsidian19.Notice(
               `Engram: your memory was copied from "${legacy}" into the plugin folder. The old file in your vault is untouched; you can delete it.`,
               15e3
             );
@@ -6929,9 +7188,90 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
       return;
     const result = await this.memoryManager.clearAll();
     if (result.ok)
-      new import_obsidian17.Notice("Engram: memory cleared.");
+      new import_obsidian19.Notice("Engram: memory cleared.");
     else
-      new import_obsidian17.Notice(`Engram: could not clear memory: ${(_a = result.message) != null ? _a : result.reason}`);
+      new import_obsidian19.Notice(`Engram: could not clear memory: ${(_a = result.message) != null ? _a : result.reason}`);
+  }
+  // ── Backup ───────────────────────────────────────────────────────────────────
+  /**
+   * Ask for a folder in the vault, create "Engram backup <date>" there, and copy
+   * the memory and every chat into it as notes. Uninstalling the plugin deletes
+   * its own folder, so this is how the user keeps their data.
+   */
+  startBackup() {
+    new FolderPickerModal(this.app, (parent) => {
+      void this.runBackup(parent);
+    }).open();
+  }
+  async runBackup(parent) {
+    try {
+      await this.flushAllChats();
+      const memory = await this.memoryManager.load();
+      const result = await backupToVault(this.app, parent, memory, this.chatService.sessions);
+      new import_obsidian19.Notice(
+        `Engram: backed up ${result.chats} chat${result.chats === 1 ? "" : "s"}${result.memory ? " and your memory" : ""} to "${result.folder}".`,
+        1e4
+      );
+    } catch (e) {
+      console.error("[Engram] Backup failed:", e);
+      new import_obsidian19.Notice(`Engram: backup failed: ${e.message}`, 1e4);
+    }
+  }
+  /** Ask which "Engram backup …" folder to import, then add what is missing. */
+  startRestore() {
+    const picker = new FolderPickerModal(this.app, (folder) => {
+      void this.runRestore(folder);
+    }, {
+      placeholder: "Choose the backup folder to import\u2026",
+      includeRoot: false,
+      nameFilter: isBackupFolderName
+    });
+    if (picker.getItems().length === 0) {
+      new import_obsidian19.Notice('Engram: no "Engram backup" folder found in this vault. Make a backup first, or sync one in.', 1e4);
+      return;
+    }
+    picker.open();
+  }
+  /**
+   * Import is additive: chats that already exist (same id) are skipped, and
+   * memory facts already known are not repeated. Nothing is overwritten.
+   */
+  async runRestore(folder) {
+    try {
+      const backup = await readBackup(this.app, folder);
+      const chatsAdded = this.chatService.addImported(backup.sessions);
+      await this.flushAllChats();
+      let factsAdded = 0;
+      if (backup.memory.trim()) {
+        const current = await this.memoryManager.parse();
+        if (current.raw.trim() === "") {
+          const res = await this.memoryManager.saveRaw(backup.memory);
+          if (res.ok)
+            factsAdded = parseEntries(backup.memory).length;
+        } else {
+          const known = new Set(current.entries.map((e) => normalizeFact(e.fact).toLowerCase()));
+          const fresh = parseEntries(backup.memory).map((e) => e.fact).filter((f) => !known.has(normalizeFact(f).toLowerCase()));
+          if (fresh.length > 0) {
+            const res = await this.memoryManager.add(fresh);
+            if (res.status === "saved")
+              factsAdded = fresh.length;
+          }
+        }
+      }
+      const skipped = backup.sessions.length - chatsAdded;
+      const parts = [
+        `${chatsAdded} chat${chatsAdded === 1 ? "" : "s"} added`,
+        `${factsAdded} memory fact${factsAdded === 1 ? "" : "s"} added`
+      ];
+      if (skipped > 0)
+        parts.push(`${skipped} chat${skipped === 1 ? "" : "s"} already here`);
+      if (backup.skipped.length > 0)
+        parts.push(`${backup.skipped.length} note${backup.skipped.length === 1 ? "" : "s"} not recognised`);
+      new import_obsidian19.Notice(`Engram: import done. ${parts.join(", ")}.`, 12e3);
+    } catch (e) {
+      console.error("[Engram] Import failed:", e);
+      new import_obsidian19.Notice(`Engram: import failed: ${e.message}`, 1e4);
+    }
   }
   // ── Chat Sessions ────────────────────────────────────────────────────────────
   /**
@@ -6950,10 +7290,10 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
     let migrated = 0;
     for (const legacyPath of LEGACY_PATHS) {
       const folder = this.app.vault.getAbstractFileByPath(normalisePath(legacyPath));
-      if (!(folder instanceof import_obsidian17.TFolder))
+      if (!(folder instanceof import_obsidian19.TFolder))
         continue;
       for (const child of [...folder.children]) {
-        if (!(child instanceof import_obsidian17.TFile) || child.extension !== "json")
+        if (!(child instanceof import_obsidian19.TFile) || child.extension !== "json")
           continue;
         try {
           const raw = await this.app.vault.read(child);
@@ -6972,14 +7312,14 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
       }
       try {
         const refreshed = this.app.vault.getAbstractFileByPath(normalisePath(legacyPath));
-        if (refreshed instanceof import_obsidian17.TFolder && refreshed.children.length === 0) {
+        if (refreshed instanceof import_obsidian19.TFolder && refreshed.children.length === 0) {
           await this.app.fileManager.trashFile(refreshed);
         }
       } catch (e) {
       }
     }
     if (migrated > 0) {
-      new import_obsidian17.Notice(`Engram: moved ${migrated} chat(s) out of the vault into the plugin's own storage.`);
+      new import_obsidian19.Notice(`Engram: moved ${migrated} chat(s) out of the vault into the plugin's own storage.`);
     }
   }
   /**
@@ -7043,16 +7383,16 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
     });
   }
   async rebuildIndex() {
-    new import_obsidian17.Notice("Engram: Re-indexing vault\u2026");
+    new import_obsidian19.Notice("Engram: Re-indexing vault\u2026");
     await this.indexer.build(null);
     await this.persistIndex();
-    new import_obsidian17.Notice(`Engram: ${this.indexer.noteCount} notes indexed`);
+    new import_obsidian19.Notice(`Engram: ${this.indexer.noteCount} notes indexed`);
   }
   // ── Vault Events ──────────────────────────────────────────────────────────────
   registerVaultEvents() {
     this.registerEvent(
       this.app.vault.on("create", async (file) => {
-        if (!(file instanceof import_obsidian17.TFile))
+        if (!(file instanceof import_obsidian19.TFile))
           return;
         if (file.extension === "md") {
           await this.indexer.updateFile(file);
@@ -7062,7 +7402,7 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("modify", async (file) => {
-        if (!(file instanceof import_obsidian17.TFile))
+        if (!(file instanceof import_obsidian19.TFile))
           return;
         if (file.extension === "md") {
           await this.indexer.updateFile(file);
@@ -7072,7 +7412,7 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
-        if (!(file instanceof import_obsidian17.TFile))
+        if (!(file instanceof import_obsidian19.TFile))
           return;
         if (file.extension === "md") {
           this.indexer.removeFile(file.path);
@@ -7083,7 +7423,7 @@ var EngramPlugin = class extends import_obsidian17.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("rename", async (file, oldPath) => {
-        if (file instanceof import_obsidian17.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian19.TFile && file.extension === "md") {
           await this.indexer.renameFile(file, oldPath);
           this.embeddingIndex.renameFile(oldPath, file.path, file.stat.mtime);
           this.schedulePersist();

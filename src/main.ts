@@ -16,6 +16,10 @@ import { setConfigDir, normalisePath } from './utils/pathUtils';
 import { migrateSettings } from './utils/settingsMigration';
 import { showMemoryEditor } from './ui/MemoryEditorModal';
 import { showConfirmDialog } from './ui/ConfirmDialog';
+import { FolderPickerModal } from './ui/FolderPickerModal';
+import { backupToVault } from './backup/BackupService';
+import { readBackup, isBackupFolderName } from './backup/RestoreService';
+import { parseEntries, normalizeFact } from './memory/memoryFormat';
 import type { ChatSession, EngramSettings } from './types';
 import type { EmbeddingIndexData } from './embeddings';
 
@@ -96,6 +100,18 @@ export default class EngramPlugin extends Plugin {
       id: 'engram-reindex-vault',
       name: 'Re-index vault',
       callback: () => this.rebuildIndex(),
+    });
+
+    this.addCommand({
+      id: 'engram-backup',
+      name: 'Back up memory and chats to the vault',
+      callback: () => this.startBackup(),
+    });
+
+    this.addCommand({
+      id: 'engram-restore',
+      name: 'Import memory and chats from a backup',
+      callback: () => this.startRestore(),
     });
 
     this.addCommand({
@@ -266,6 +282,90 @@ export default class EngramPlugin extends Plugin {
     else new Notice(`Engram: could not clear memory: ${result.message ?? result.reason}`);
   }
 
+  // ── Backup ───────────────────────────────────────────────────────────────────
+
+  /**
+   * Ask for a folder in the vault, create "Engram backup <date>" there, and copy
+   * the memory and every chat into it as notes. Uninstalling the plugin deletes
+   * its own folder, so this is how the user keeps their data.
+   */
+  startBackup(): void {
+    new FolderPickerModal(this.app, parent => { void this.runBackup(parent); }).open();
+  }
+
+  private async runBackup(parent: string): Promise<void> {
+    try {
+      await this.flushAllChats();
+      const memory = await this.memoryManager.load();
+      const result = await backupToVault(this.app, parent, memory, this.chatService.sessions);
+      new Notice(
+        `Engram: backed up ${result.chats} chat${result.chats === 1 ? '' : 's'}` +
+        `${result.memory ? ' and your memory' : ''} to "${result.folder}".`,
+        10000
+      );
+    } catch (e) {
+      console.error('[Engram] Backup failed:', e);
+      new Notice(`Engram: backup failed: ${(e as Error).message}`, 10000);
+    }
+  }
+
+  /** Ask which "Engram backup …" folder to import, then add what is missing. */
+  startRestore(): void {
+    const picker = new FolderPickerModal(this.app, folder => { void this.runRestore(folder); }, {
+      placeholder: 'Choose the backup folder to import…',
+      includeRoot: false,
+      nameFilter: isBackupFolderName,
+    });
+    if (picker.getItems().length === 0) {
+      new Notice('Engram: no "Engram backup" folder found in this vault. Make a backup first, or sync one in.', 10000);
+      return;
+    }
+    picker.open();
+  }
+
+  /**
+   * Import is additive: chats that already exist (same id) are skipped, and
+   * memory facts already known are not repeated. Nothing is overwritten.
+   */
+  private async runRestore(folder: string): Promise<void> {
+    try {
+      const backup = await readBackup(this.app, folder);
+
+      const chatsAdded = this.chatService.addImported(backup.sessions);
+      await this.flushAllChats();
+
+      let factsAdded = 0;
+      if (backup.memory.trim()) {
+        const current = await this.memoryManager.parse();
+        if (current.raw.trim() === '') {
+          // The memory file is blank: restore it as it was, dates included
+          const res = await this.memoryManager.saveRaw(backup.memory);
+          if (res.ok) factsAdded = parseEntries(backup.memory).length;
+        } else {
+          const known = new Set(current.entries.map(e => normalizeFact(e.fact).toLowerCase()));
+          const fresh = parseEntries(backup.memory)
+            .map(e => e.fact)
+            .filter(f => !known.has(normalizeFact(f).toLowerCase()));
+          if (fresh.length > 0) {
+            const res = await this.memoryManager.add(fresh);
+            if (res.status === 'saved') factsAdded = fresh.length;
+          }
+        }
+      }
+
+      const skipped = backup.sessions.length - chatsAdded;
+      const parts = [
+        `${chatsAdded} chat${chatsAdded === 1 ? '' : 's'} added`,
+        `${factsAdded} memory fact${factsAdded === 1 ? '' : 's'} added`,
+      ];
+      if (skipped > 0) parts.push(`${skipped} chat${skipped === 1 ? '' : 's'} already here`);
+      if (backup.skipped.length > 0) parts.push(`${backup.skipped.length} note${backup.skipped.length === 1 ? '' : 's'} not recognised`);
+      new Notice(`Engram: import done. ${parts.join(', ')}.`, 12000);
+    } catch (e) {
+      console.error('[Engram] Import failed:', e);
+      new Notice(`Engram: import failed: ${(e as Error).message}`, 10000);
+    }
+  }
   // ── Chat Sessions ────────────────────────────────────────────────────────────
 
   /**

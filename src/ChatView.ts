@@ -3,7 +3,7 @@
  * Slim orchestrator wiring all sub-components.
  */
 
-import { ItemView, WorkspaceLeaf, Notice, setIcon, TFile, Menu } from 'obsidian';
+import { ItemView, WorkspaceLeaf, Notice, setIcon, TFile, Menu, Platform } from 'obsidian';
 import type EngramPlugin from './main';
 import type { ChatMessage, StreamChunk, MessageContentPart } from './types';
 import { SessionManager } from './chat/SessionManager';
@@ -100,6 +100,8 @@ export class ChatView extends ItemView {
       () => { /* note selected */ }
     );
 
+    this.watchMobileKeyboard();
+
     // Obsidian waits for onOpen while it restores the saved layout ("load layout"
     // at startup). Chats only load after the layout is ready, and the connection
     // check is a network round trip, so neither may be awaited here.
@@ -125,6 +127,60 @@ export class ChatView extends ItemView {
   /** Id of the chat shown in this view ('' before it has loaded). */
   getActiveSessionId(): string {
     return this.sessionManager?.currentId ?? '';
+  }
+
+  /**
+   * Keep the typing box above the on-screen keyboard on phones and tablets.
+   * Obsidian shrinks its main area for the keyboard, but not the side drawers
+   * (fixed height), which is where this view usually lives on a phone. So
+   * measure how far the keyboard reaches into this view and pad the view's
+   * bottom by exactly that much. Where Obsidian already made room, the overlap
+   * is 0 and nothing changes.
+   */
+  private watchMobileKeyboard(): void {
+    if (!Platform.isMobile) return;
+    const root = this.containerEl.children[1] as HTMLElement;
+
+    const update = (eventHeight?: number) => {
+      const cssHeight = parseFloat(
+        getComputedStyle(document.documentElement).getPropertyValue('--keyboard-height')
+      ) || 0;
+      const keyboard = eventHeight ?? cssHeight;
+      // Top edge of the keyboard: from Obsidian's keyboard height, or from the
+      // visual viewport where the system resizes it instead
+      const vv = window.visualViewport;
+      const visibleBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+      const keyboardTop = keyboard > 0 ? Math.min(visibleBottom, window.innerHeight - keyboard) : visibleBottom;
+
+      root.setCssProps({ '--engram-keyboard-offset': '0px' });
+      const overlap = Math.max(0, root.getBoundingClientRect().bottom - keyboardTop);
+      root.setCssProps({ '--engram-keyboard-offset': `${Math.round(overlap)}px` });
+      root.toggleClass('engram-keyboard-open', overlap > 0);
+      if (overlap > 0 && activeDocument.activeElement === this.inputArea) this.scrollToBottom();
+    };
+
+    const onShow = (e: Event) => {
+      const h = (e as Event & { keyboardHeight?: number }).keyboardHeight;
+      update(typeof h === 'number' ? h : undefined);
+      // The CSS variable and viewport settle during the keyboard animation
+      window.setTimeout(() => update(), 350);
+    };
+    const onHide = () => { update(0); window.setTimeout(() => update(), 350); };
+
+    this.registerDomEvent(window, 'keyboardWillShow' as keyof WindowEventMap, onShow);
+    this.registerDomEvent(window, 'keyboardDidShow' as keyof WindowEventMap, onShow);
+    this.registerDomEvent(window, 'keyboardWillHide' as keyof WindowEventMap, onHide);
+    this.registerDomEvent(window, 'keyboardDidHide' as keyof WindowEventMap, onHide);
+    this.registerDomEvent(window, 'resize', () => update());
+    if (window.visualViewport) {
+      const vv = window.visualViewport;
+      const onVv = () => update();
+      vv.addEventListener('resize', onVv);
+      this.register(() => vv.removeEventListener('resize', onVv));
+    }
+    // Focusing the box opens the keyboard; re-measure once it is up
+    this.registerDomEvent(this.inputArea, 'focus', () => window.setTimeout(() => update(), 400));
+    this.registerDomEvent(this.inputArea, 'blur', () => window.setTimeout(() => update(), 400));
   }
 
   async onClose(): Promise<void> {
@@ -222,6 +278,8 @@ export class ChatView extends ItemView {
       if (this.slashCommandHandler?.handleKeydown(e)) return;
       if (this.mentionAutocomplete?.handleKeydown(e)) return;
       if (e.key === 'Enter' && !e.shiftKey) {
+        // On phones Enter adds a new line; the Send button sends
+        if (Platform.isPhone) return;
         e.preventDefault();
         if (!this.isStreaming) void this.sendMessage();
       }
@@ -292,6 +350,8 @@ export class ChatView extends ItemView {
     menu.addItem(i => i.setTitle('Open memory').setIcon('book-open').onClick(() => { void this.plugin.openMemoryFile(); }));
     menu.addItem(i => i.setTitle('Undo AI edits').setIcon('rotate-ccw').onClick(() => this.showUndoPanel()));
     menu.addItem(i => i.setTitle('Export this chat').setIcon('file-output').onClick(() => { void this.exportConversation(); }));
+    menu.addItem(i => i.setTitle('Back up memory and chats').setIcon('archive').onClick(() => this.plugin.startBackup()));
+    menu.addItem(i => i.setTitle('Import from a backup').setIcon('archive-restore').onClick(() => this.plugin.startRestore()));
     menu.addSeparator();
     menu.addItem(i => i.setTitle('Settings').setIcon('settings').onClick(() => {
       // app.setting is not part of the public typings

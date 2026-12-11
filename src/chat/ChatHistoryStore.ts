@@ -19,6 +19,8 @@ const SCHEMA_VERSION = 1;
 export class ChatHistoryStore {
   private app: App;
   private folderPath: string;
+  /** Chats whose leftover .bak file (from older versions) has already been looked for. */
+  private cleanedLegacy = new Set<string>();
 
   constructor(app: App, folderPath: string) {
     this.app = app;
@@ -46,39 +48,14 @@ export class ChatHistoryStore {
 
     for (const filePath of files) {
       if (!filePath.endsWith('.json')) continue;
-
       try {
-        let raw = '';
-        try {
-          raw = await adapter.read(filePath);
-          const parsed: unknown = JSON.parse(raw);
-          const session = this.deserialize(parsed);
-          if (session) {
-            sessions.push(session);
-            continue;
-          }
-          throw new Error('invalid session shape');
-        } catch (e) {
-          console.warn(`[Engram] Primary file "${filePath}" corrupt, attempting recovery from .bak:`, e);
-          const bakPath = `${filePath}.bak`;
-          if (await adapter.exists(bakPath)) {
-            raw = await adapter.read(bakPath);
-            const parsed: unknown = JSON.parse(raw);
-            const session = this.deserialize(parsed);
-            if (session) {
-              sessions.push(session);
-              // Restore backup to primary location
-              await adapter.write(filePath, raw);
-              continue;
-            }
-          }
-          throw e; // rethrow if backup recovery also fails
-        }
+        const session = this.deserialize(JSON.parse(await adapter.read(filePath)) as unknown);
+        if (session) sessions.push(session);
+        else console.warn(`[Engram] ChatHistoryStore: skipping "${filePath}" (not a chat file)`);
       } catch (e) {
         console.warn(`[Engram] ChatHistoryStore: skipping corrupt file "${filePath}":`, e);
       }
     }
-
     return sessions;
   }
 
@@ -87,33 +64,17 @@ export class ChatHistoryStore {
     const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(session.id);
 
-    if (await adapter.exists(filePath)) {
-      // Create backup copy of existing file before writing to protect against corruption
-      try {
-        const current = await adapter.read(filePath);
-        if (current && current.trim().length > 0) {
-          await adapter.write(`${filePath}.bak`, current);
-
-          // Preserve original session createdAt timestamp if available
-          try {
-            const parsed = JSON.parse(current) as { createdAt?: unknown } | null;
-            if (parsed && typeof parsed.createdAt === 'number') {
-              session.createdAt = Math.min(session.createdAt, parsed.createdAt);
-            }
-          } catch {
-            // Ignore parse errors
-          }
-        }
-      } catch (err) {
-        console.warn(`[Engram] Failed to create session backup for ${session.id}:`, err);
-      }
+    // Older versions kept a ".bak" copy next to every chat. Remove a leftover one
+    // the first time this chat is saved; no new ones are written.
+    if (!this.cleanedLegacy.has(session.id)) {
+      this.cleanedLegacy.add(session.id);
+      const bakPath = `${filePath}.bak`;
+      try { if (await adapter.exists(bakPath)) await adapter.remove(bakPath); } catch { /* best effort */ }
     }
 
-    const content = JSON.stringify(this.serialize(session), null, 2);
-    await adapter.write(filePath, content);
+    await adapter.write(filePath, JSON.stringify(this.serialize(session), null, 2));
   }
-
-  /** Delete the stored file for a session (and its backup, if any). */
+  /** Delete the stored file for a session (and a leftover .bak from older versions, if any). */
   async delete(id: string): Promise<void> {
     const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(id);

@@ -528,6 +528,24 @@ export class EngramSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName('Back up memory and chats')
+      .setDesc('Choose a folder in your vault. Engram creates a dated backup folder there with your memory and every chat as notes. Do this before uninstalling the plugin: uninstalling deletes its data. Settings and API keys are not included.')
+      .addButton(btn =>
+        btn.setButtonText('Back up now').onClick(() => {
+          this.plugin.startBackup();
+        })
+      );
+
+    new Setting(containerEl)
+      .setName('Import from a backup')
+      .setDesc('Pick an Engram backup folder in your vault. Chats you already have are skipped and known memory facts are not repeated, so nothing is overwritten.')
+      .addButton(btn =>
+        btn.setButtonText('Import').onClick(() => {
+          this.plugin.startRestore();
+        })
+      );
+
+    new Setting(containerEl)
       .setName('Max memory tokens')
       .setDesc('Maximum memory sent to the model per message. The memory file itself is never trimmed.')
       .addText(text =>

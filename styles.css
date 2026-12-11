@@ -1679,3 +1679,21 @@ body.is-mobile .engram-msg-actions {
   opacity: 1;
   pointer-events: auto;
 }
+
+/* Keyboard open: ChatView measures how far the keyboard reaches into the view
+   and sets --engram-keyboard-offset; lifting the bottom by that much keeps the
+   typing box just above the keyboard. */
+body.is-mobile .engram-chat-root.engram-keyboard-open {
+  box-sizing: border-box;
+  padding-bottom: var(--engram-keyboard-offset, 0px) !important;
+}
+
+body.is-mobile .engram-chat-root.engram-keyboard-open .engram-input-bar {
+  padding-bottom: 8px;
+}
+
+/* Phones: lift the typing box a bit further, clear of the keyboard's
+   suggestion strip, which the reported keyboard height leaves out */
+body.is-phone .engram-chat-root.engram-keyboard-open {
+  padding-bottom: calc(var(--engram-keyboard-offset, 0px) + 48px) !important;
+}
