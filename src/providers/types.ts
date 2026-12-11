@@ -10,13 +10,10 @@ export type { ChatMessage, StreamChunk, ToolCall };
 
 export interface StreamOptions {
   model: string;
-  temperature: number;
   tools?: ToolDefinition[];
   toolChoice?: 'auto' | 'none';
   maxTokens?: number;
   signal?: AbortSignal;
-  /** Used to decide how tool messages in the history are sent (see sanitizeForApi). */
-  toolCallingMode?: import('../types').ToolCallingMode;
 }
 
 export interface ToolDefinition {
@@ -59,6 +56,9 @@ export interface AIProvider {
   /** Quick connectivity + model name check. */
   healthCheck(model?: string): Promise<ProviderStatus>;
 
-  /** List available models (best-effort, may return [] if not supported). */
+  /**
+   * Chat model IDs the server offers, sorted. Throws with a readable message
+   * when the server cannot be reached or rejects the request.
+   */
   listModels(): Promise<string[]>;
 }

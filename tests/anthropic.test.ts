@@ -3,6 +3,7 @@ import { AnthropicProvider, convertContentParts } from '../src/providers/Anthrop
 import { OpenAIProvider } from '../src/providers/OpenAIProvider';
 import { ProviderFactory } from '../src/providers/ProviderFactory';
 import { makeSettings } from './helpers';
+import { MAX_OUTPUT_TOKENS } from '../src/constants';
 import type { ChatMessage } from '../src/types';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgo=';
@@ -58,10 +59,10 @@ describe('AnthropicProvider request', () => {
     ] },
   ];
 
-  it('sends images as image blocks, the browser-access header, max_tokens and a clamped temperature', async () => {
+  it('sends images as image blocks, the browser-access header, max_tokens and no temperature', async () => {
     const fetchMock = stubFetch(okStream);
     const p = new AnthropicProvider('https://api.anthropic.com', 'key-1');
-    const res = await p.stream(messages, { model: 'claude-x', temperature: 1.8, maxTokens: 2048 }, () => {});
+    const res = await p.stream(messages, { model: 'claude-x', maxTokens: 2048 }, () => {});
     expect(res.text).toBe('hi');
 
     const [url, init] = fetchMock.mock.calls[0];
@@ -72,20 +73,11 @@ describe('AnthropicProvider request', () => {
 
     const body = JSON.parse(init.body);
     expect(body.max_tokens).toBe(2048);
-    expect(body.temperature).toBe(1);               // 1.8 clamped
+    expect(body).not.toHaveProperty('temperature');
     expect(body.system).toBe('be brief');
     expect(body.messages).toHaveLength(1);
     expect(body.messages[0].content[1]).toMatchObject({ type: 'image', source: { type: 'base64', media_type: 'image/png' } });
     expect(JSON.stringify(body)).not.toContain('image_url');
-  });
-
-  it('clamps negative temperature to 0 and keeps in-range values', async () => {
-    const fetchMock = stubFetch(okStream);
-    const p = new AnthropicProvider('https://api.anthropic.com', 'k');
-    await p.stream([{ role: 'user', content: 'x' }], { model: 'm', temperature: -1 }, () => {});
-    expect(JSON.parse(fetchMock.mock.calls[0][1].body).temperature).toBe(0);
-    await p.stream([{ role: 'user', content: 'x' }], { model: 'm', temperature: 0.4 }, () => {});
-    expect(JSON.parse(fetchMock.mock.calls[1][1].body).temperature).toBe(0.4);
   });
 
   it('merges a text turn that follows a tool result without losing the image', async () => {
@@ -96,7 +88,7 @@ describe('AnthropicProvider request', () => {
       { role: 'assistant', content: '', tool_calls: [{ id: 't1', type: 'function', function: { name: 'read_note', arguments: '{}' } }] },
       { role: 'tool', tool_call_id: 't1', name: 'read_note', content: 'res' },
       { role: 'user', content: [{ type: 'text', text: 'and this?' }, { type: 'image_url', image_url: { url: PNG } }] },
-    ], { model: 'm', temperature: 0.5 }, () => {});
+    ], { model: 'm' }, () => {});
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     const last = body.messages[body.messages.length - 1];
     expect(last.role).toBe('user');
@@ -105,30 +97,30 @@ describe('AnthropicProvider request', () => {
 });
 
 describe('reply length setting', () => {
-  it('ProviderFactory passes maxOutputTokens (not a share of the context window)', async () => {
+  it('ProviderFactory always passes the fixed max-output-tokens limit (not a share of the context window)', async () => {
     const seen: any[] = [];
-    const factory = new ProviderFactory(makeSettings({
-      providerType: 'anthropic', maxOutputTokens: 1234, contextWindowTokens: 200000, toolCallingMode: 'disabled',
-    }));
+    const factory = new ProviderFactory(makeSettings({ providerType: 'anthropic' }));
     (factory as any)._provider = {
       name: 'x', supportsTools: true, healthCheck: async () => ({}), listModels: async () => [],
       stream: async (_m: any, o: any) => { seen.push(o); return { toolCalls: [], text: 'ok', finishReason: 'stop' }; },
     };
     for await (const _ of factory.runTurn([{ role: 'user', content: 'x' }], { execute: async () => '' } as any, () => {})) { /* drain */ }
-    expect(seen[0].maxTokens).toBe(1234);
+    expect(seen[0].maxTokens).toBe(MAX_OUTPUT_TOKENS);
   });
 
   it('OpenAI-compatible servers get max_tokens; api.openai.com gets max_completion_tokens', async () => {
     const fetchMock = stubFetch(() => new Response('data: [DONE]\n\n', { status: 200 }));
     await new OpenAIProvider('local', 'http://localhost:8080', '').stream(
-      [{ role: 'user', content: 'x' }], { model: 'm', temperature: 0.7, maxTokens: 999 }, () => {});
+      [{ role: 'user', content: 'x' }], { model: 'm', maxTokens: 999 }, () => {});
     await new OpenAIProvider('openai', 'https://api.openai.com/v1', 'k').stream(
-      [{ role: 'user', content: 'x' }], { model: 'm', temperature: 0.7, maxTokens: 999 }, () => {});
+      [{ role: 'user', content: 'x' }], { model: 'm', maxTokens: 999 }, () => {});
     const local = JSON.parse(fetchMock.mock.calls[0][1].body);
     const openai = JSON.parse(fetchMock.mock.calls[1][1].body);
     expect(local.max_tokens).toBe(999);
     expect(local.max_completion_tokens).toBeUndefined();
     expect(openai.max_completion_tokens).toBe(999);
     expect(openai.max_tokens).toBeUndefined();
+    expect(local).not.toHaveProperty('temperature');
+    expect(openai).not.toHaveProperty('temperature');
   });
 });

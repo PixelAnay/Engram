@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Engram for Obsidian: a chat with a memory you own</title>
+  <meta name="description" content="Engram is a chat sidebar for Obsidian with a memory you can read and edit, search by meaning, and vault tools that stay inside limits you set." />
+  <meta name="theme-color" content="#f7f5ef" />
+  <meta name="color-scheme" content="light" />
+  <meta property="og:title" content="Engram for Obsidian: a chat with a memory you own" />
+  <meta property="og:description" content="A chat sidebar for Obsidian with a memory you can read and edit, search by meaning, and vault tools that stay inside limits you set." />
+  <meta property="og:type" content="website" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%23f7f5ef'/><rect x='18' y='18' width='64' height='64' fill='none' stroke='%2317150f' stroke-width='3' stroke-dasharray='7 7'/></svg>" />
+  <link rel="preload" href="assets/fonts/lexend.woff2" as="font" type="font/woff2" crossorigin />
+  <script>document.documentElement.classList.add("js");</script>
+  <link rel="stylesheet" href="styles.css" />
+  <noscript><style>
+    .menu-button { display: none !important; }
+    .site-nav { display: flex !important; }
+    .tabs, .command-filter, .copy-btn { display: none !important; }
+    .tab-panel[hidden] { display: block !important; }
+    .tab-panel + .tab-panel { margin-top: 16px; }
+    .perm-desc[hidden] { display: block !important; }
+    @media (max-width: 760px) {
+      .site-header { position: static !important; }
+      .header-inner { flex-wrap: wrap; padding-block: 12px; }
+      .site-nav { position: static; flex-direction: row; flex-wrap: wrap; gap: 4px 16px; width: 100%; padding: 0; border: 0; }
+      .site-nav a { padding: 6px 0; min-height: 34px; border: 0; }
+      .site-nav a.nav-cta { padding: 6px 12px; border: 1px solid var(--line-strong); }
+    }
+  </style></noscript>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+
+  <header class="site-header" id="top">
+    <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+    <div class="container header-inner">
+      <a class="wordmark" href="#top">Engram<span class="wordmark-sub">for Obsidian</span></a>
+      <button type="button" class="menu-button" id="menuButton" aria-expanded="false" aria-controls="siteNav">Menu</button>
+      <nav class="site-nav" id="siteNav" aria-label="Primary">
+        <a href="#memory">Memory</a>
+        <a href="#search">Search</a>
+        <a href="#safety">Safety</a>
+        <a href="#commands">Commands</a>
+        <a href="#install">Install</a>
+        <a class="nav-cta" href="https://github.com/PixelAnay/Engram" target="_blank" rel="noopener">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <p class="kicker"><span class="kicker-dash" aria-hidden="true"></span>Open source Obsidian plugin</p>
+          <h1 class="hero-title">
+            <span class="line"><span class="line-inner">The AI that</span></span>
+            <span class="line"><span class="line-inner"><span class="mark">remembers</span> you.</span></span>
+          </h1>
+          <p class="lead">A chat sidebar for Obsidian. It keeps a memory you can read and edit, finds notes by meaning, and stays inside the limits you set.</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#install">Install Engram</a>
+            <a class="btn btn-ghost" href="#memory">How memory works</a>
+          </div>
+          <p class="hero-note mono">Runs with local models or cloud providers.</p>
+        </div>
+
+        <figure class="shot">
+          <p class="shot-label mono">Fig. 1 / Engram Chat</p>
+          <div class="shot-frame">
+            <img src="assets/screenshot.png" width="527" height="967" fetchpriority="high"
+                 alt="The Engram Chat sidebar open in Obsidian, showing a conversation with the model" />
+          </div>
+          <figcaption><span>The sidebar in Obsidian</span></figcaption>
+        </figure>
+      </div>
+
+      <div class="container hero-specs">
+        <dl>
+          <div><dt>Obsidian</dt><dd class="mono">1.7.2 or later</dd></div>
+          <div><dt>Platform</dt><dd>Desktop and mobile</dd></div>
+          <div><dt>Licence</dt><dd>MIT</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="section" id="memory">
+      <div class="container section-grid">
+        <div class="rail" aria-hidden="true">
+          <span class="rail-num">01</span>
+          <span class="rail-name">Memory</span>
+          <span class="rail-rule" aria-hidden="true"></span>
+        </div>
+        <div class="section-body">
+          <div class="section-head reveal">
+            <h2>Memory you can read and edit.</h2>
+            <p class="lede">Facts live in a Markdown file in the plugin folder, next to your chat history. Open it from settings, read it, edit it, delete from it.</p>
+          </div>
+
+          <div class="memory-grid">
+            <dl class="row-list reveal" data-stagger>
+              <div>
+                <dt>You keep the file</dt>
+                <dd>Edit a line or delete it. No memory facts live in a database.</dd>
+              </div>
+              <div>
+                <dt>You approve what is saved</dt>
+                <dd><code>/memory</code> proposes facts from the chat. You choose what to keep. Nothing is saved automatically.</dd>
+              </div>
+              <div>
+                <dt>The file is never trimmed</dt>
+                <dd>The Max memory tokens setting (4,000 by default) caps what is sent, not what is kept. Oldest entries drop out of the prompt first.</dd>
+              </div>
+              <div>
+                <dt>Outside your vault</dt>
+                <dd>The file is not a note. It stays out of the file explorer, and the AI's note tools cannot reach it.</dd>
+              </div>
+            </dl>
+
+            <figure class="file-plate reveal">
+              <div class="file-head">
+                <span class="mono">Memory.md</span>
+                <span class="mono file-tag">example</span>
+              </div>
+              <pre><code># Stored Memories
+
+- [YYYY-MM-DD|mem_id] Prefers short answers.
+- [YYYY-MM-DD|mem_id] Works on Engram.</code></pre>
+              <figcaption>One entry per saved fact. Engram edits only that line.</figcaption>
+            </figure>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="search">
+      <div class="container section-grid">
+        <div class="rail" aria-hidden="true">
+          <span class="rail-num">02</span>
+          <span class="rail-name">Search</span>
+          <span class="rail-rule" aria-hidden="true"></span>
+        </div>
+        <div class="section-body">
+          <div class="section-head reveal">
+            <h2>It finds notes by meaning.</h2>
+            <p class="lede">Ask in plain words. Engram matches notes by meaning, not just keywords, and shows the notes it used as links under your message.</p>
+          </div>
+
+          <div class="search-grid">
+            <dl class="row-list reveal" data-stagger>
+              <div>
+                <dt>Vault tools</dt>
+                <dd>Search, read, create, edit, move and delete notes, inside the permissions you set.</dd>
+              </div>
+              <div>
+                <dt>PDFs and images</dt>
+                <dd>Attach them to a chat. PDFs render on your machine.</dd>
+              </div>
+              <div>
+                <dt>Chat history</dt>
+                <dd>Chats are saved in the plugin folder, so they stay out of your vault.</dd>
+              </div>
+              <div>
+                <dt>Personas</dt>
+                <dd>Save system prompts and switch with <code>/persona</code>.</dd>
+              </div>
+            </dl>
+
+            <aside class="models reveal" aria-label="Supported models">
+              <p class="models-label mono">Models</p>
+              <div class="model-line"><span class="mono">Local</span><p>Ollama, LM Studio, llama.cpp, Unsloth</p></div>
+              <div class="model-line"><span class="mono">Cloud</span><p>OpenAI, Claude, Gemini, DeepSeek, Mistral, xAI</p></div>
+              <div class="model-line"><span class="mono">Aggregator</span><p>OpenRouter, one key for many models</p></div>
+              <div class="model-line"><span class="mono">Custom</span><p>Any OpenAI-compatible or Anthropic API</p></div>
+              <div class="model-line"><span class="mono">Picker</span><p>Models come from the list your provider returns</p></div>
+              <div class="model-line"><span class="mono">Embeddings</span><p>Ollama, OpenAI, any compatible endpoint</p></div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section safety" id="safety">
+      <div class="container section-grid">
+        <div class="rail" aria-hidden="true">
+          <span class="rail-num">03</span>
+          <span class="rail-name">Safety</span>
+          <span class="rail-rule" aria-hidden="true"></span>
+        </div>
+        <div class="section-body">
+          <div class="section-head reveal">
+            <h2>You set the limits.</h2>
+            <p class="lede">Scope, permissions and confirmation stay in your hands. Engram works inside them.</p>
+          </div>
+
+          <div class="safety-grid">
+            <dl class="row-list safety-rows reveal" data-stagger>
+              <div>
+                <dt>Private folders stay out</dt>
+                <dd>Allow only some folders, or block some. Blocked notes are never indexed, searched or sent.</dd>
+              </div>
+              <div>
+                <dt>Memory and chats are out of reach</dt>
+                <dd>They live in the plugin folder, outside your vault, so the AI's note tools cannot read, change or delete them.</dd>
+              </div>
+              <div>
+                <dt>Mistakes are undoable</dt>
+                <dd>Engram asks before destructive actions. Revert AI edits from the undo panel.</dd>
+              </div>
+            </dl>
+
+            <div class="perm-panel reveal">
+              <fieldset>
+                <legend class="mono">Permission (example)</legend>
+                <div class="perm-options">
+                  <label class="perm-option">
+                    <input type="radio" name="permission" value="read" checked />
+                    <span>Read only</span>
+                  </label>
+                  <label class="perm-option">
+                    <input type="radio" name="permission" value="append" />
+                    <span>Append</span>
+                  </label>
+                  <label class="perm-option">
+                    <input type="radio" name="permission" value="full" />
+                    <span>Full edit</span>
+                  </label>
+                </div>
+              </fieldset>
+              <div class="perm-desc-wrap" aria-live="polite" aria-atomic="true">
+                <div class="perm-desc" id="permDescRead">
+                  <p><strong>Read only.</strong> Search and read notes, nothing more.</p>
+                </div>
+                <div class="perm-desc" id="permDescAppend" hidden>
+                  <p><strong>Append.</strong> Add text to the end of a note. Never overwrite what is there.</p>
+                </div>
+                <div class="perm-desc" id="permDescFull" hidden>
+                  <p><strong>Full edit.</strong> Create, edit, overwrite, move, rename and delete. Risky actions ask first.</p>
+                </div>
+              </div>
+              <p class="perm-note">The permission switch sits in the chat footer.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="commands">
+      <div class="container section-grid">
+        <div class="rail" aria-hidden="true">
+          <span class="rail-num">04</span>
+          <span class="rail-name">Commands</span>
+          <span class="rail-rule" aria-hidden="true"></span>
+        </div>
+        <div class="section-body">
+          <div class="section-head reveal">
+            <h2>Type a slash.</h2>
+            <p class="lede">Six slash commands, all from the chat box.</p>
+          </div>
+
+          <div class="command-filter reveal">
+            <label for="commandSearch">Filter commands</label>
+            <input type="search" id="commandSearch" autocomplete="off"
+                   placeholder="Try memory or scope" />
+            <p class="visually-hidden" id="filterStatus" role="status" aria-live="polite"></p>
+          </div>
+
+          <div class="command-wrap reveal" id="commandWrap">
+            <div class="command-head mono" aria-hidden="true">
+              <span>Command</span><span>What it does</span>
+            </div>
+            <dl class="command-list" id="commandList" aria-label="Slash commands">
+              <div class="command-row" data-search="memory facts save propose">
+                <dt><code>/memory</code></dt>
+                <dd>Propose key facts from the chat. You tick the ones to save.</dd>
+              </div>
+              <div class="command-row" data-search="forget delete memory review">
+                <dt><code>/forget</code></dt>
+                <dd>Open your memory to review, edit or delete entries.</dd>
+              </div>
+              <div class="command-row" data-search="persona prompt switch">
+                <dt><code>/persona</code></dt>
+                <dd>Switch the active persona.</dd>
+              </div>
+              <div class="command-row" data-search="export note save chat">
+                <dt><code>/export</code></dt>
+                <dd>Save the chat as a vault note.</dd>
+              </div>
+              <div class="command-row" data-search="clear reset chat">
+                <dt><code>/clear</code></dt>
+                <dd>Clear the current chat.</dd>
+              </div>
+              <div class="command-row" data-search="scope folders access permissions">
+                <dt><code>/scope</code></dt>
+                <dd>Show which folders the AI can access.</dd>
+              </div>
+            </dl>
+            <p class="command-note">More live in the command palette, including <strong>Open memory</strong>.</p>
+          </div>
+
+          <div class="empty-state" id="commandEmpty" hidden>
+            <p>No command matches that. Clear the filter to see all six.</p>
+            <button type="button" class="btn btn-ghost" id="clearFilter">Clear filter</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="install">
+      <div class="container section-grid">
+        <div class="rail" aria-hidden="true">
+          <span class="rail-num">05</span>
+          <span class="rail-name">Install</span>
+          <span class="rail-rule" aria-hidden="true"></span>
+        </div>
+        <div class="section-body">
+          <div class="section-head reveal">
+            <h2>Install it from Obsidian.</h2>
+            <p class="lede">Engram Chat is in the community plugin directory. You can also use BRAT or place the files yourself. Keep <code>data.json</code> out of git; it holds your API keys.</p>
+          </div>
+
+          <div class="install-grid">
+            <div class="reveal">
+              <div class="tabs" role="tablist" aria-label="Installation method">
+                <button type="button" role="tab" id="tab-store" class="tab is-active"
+                        aria-selected="true" aria-controls="panel-store" data-tab="store">In Obsidian</button>
+                <button type="button" role="tab" id="tab-brat" class="tab"
+                        aria-selected="false" aria-controls="panel-brat" data-tab="brat"
+                        tabindex="-1">With BRAT</button>
+                <button type="button" role="tab" id="tab-manual" class="tab"
+                        aria-selected="false" aria-controls="panel-manual" data-tab="manual"
+                        tabindex="-1">By hand</button>
+              </div>
+
+              <div class="tab-panel" id="panel-store" role="tabpanel" aria-labelledby="tab-store" tabindex="0">
+                <ol class="steps">
+                  <li>In Obsidian, open <strong>Settings</strong>, then <strong>Community plugins</strong>, then <strong>Browse</strong>.</li>
+                  <li>Search for <strong>Engram Chat</strong> and choose <strong>Install</strong>.</li>
+                  <li>Choose <strong>Enable</strong>.</li>
+                </ol>
+                <p class="quick-note">Or open the <a href="https://community.obsidian.md/plugins/engram-chat" target="_blank" rel="noopener">plugin page</a> in the directory.</p>
+              </div>
+
+              <div class="tab-panel" id="panel-brat" role="tabpanel" aria-labelledby="tab-brat" tabindex="0" hidden>
+                <ol class="steps">
+                  <li>Install <strong>BRAT</strong> from Obsidian's community plugins.</li>
+                  <li>In BRAT settings, choose <strong>Add Beta plugin</strong>.</li>
+                  <li>Paste this URL:
+                    <div class="code-row">
+                      <code id="bratUrl">https://github.com/PixelAnay/Engram</code>
+                      <button type="button" class="copy-btn" data-copy-target="bratUrl">Copy URL</button>
+                    </div>
+                  </li>
+                  <li>Enable <strong>Engram Chat</strong>.</li>
+                </ol>
+              </div>
+
+              <div class="tab-panel" id="panel-manual" role="tabpanel" aria-labelledby="tab-manual" tabindex="0" hidden>
+                <ol class="steps">
+                  <li>Download <code>main.js</code>, <code>manifest.json</code> and <code>styles.css</code> from the <a href="https://github.com/PixelAnay/Engram/releases" target="_blank" rel="noopener">latest release</a>.</li>
+                  <li>Put them in your vault at <code>.obsidian/plugins/engram-chat/</code>.</li>
+                  <li>Reload Obsidian and enable <strong>Engram Chat</strong>.</li>
+                </ol>
+              </div>
+              <p class="copy-status mono" id="copyStatus" role="status"></p>
+            </div>
+
+            <div class="quick-start reveal" id="quick-start">
+              <h3>First run</h3>
+              <ol class="steps">
+                <li><strong>Pick a provider and a model.</strong> Open Settings, then Engram. Choose Local AI server for Ollama, LM Studio or llama.cpp, or a cloud provider and paste its key. The model list loads by itself. For a local start, install Ollama, then run:
+                  <div class="code-row">
+                    <code id="ollamaCmd">ollama pull llama3</code>
+                    <button type="button" class="copy-btn" data-copy-target="ollamaCmd" aria-label="Copy command">Copy</button>
+                  </div>
+                </li>
+                <li><strong>Optional, recommended: semantic search.</strong> Pull <code>nomic-embed-text</code> and set it as the embedding model.</li>
+                <li><strong>Index the vault.</strong> In Settings, Engram, click Index Vault and wait for the Indexed N files notice.</li>
+                <li><strong>Open the chat.</strong> Click the brain icon in the left ribbon.</li>
+              </ol>
+              <p class="quick-note">Local models and local embeddings keep everything on your machine. Cloud providers receive the chat, memory, and the notes and attachments they use.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <p class="footer-name">Engram for Obsidian</p>
+          <p class="footer-tag">A chat sidebar with a memory you own.</p>
+          <p class="footer-meta">MIT licence. Built by <a href="https://github.com/PixelAnay" target="_blank" rel="noopener">PixelAnay</a>.</p>
+        </div>
+        <nav class="footer-col" aria-label="Explore">
+          <h3>Explore</h3>
+          <a href="#memory">Memory</a>
+          <a href="#search">Search</a>
+          <a href="#safety">Safety</a>
+          <a href="#commands">Commands</a>
+          <a href="#install">Install</a>
+        </nav>
+        <nav class="footer-col" aria-label="Project">
+          <h3>Project</h3>
+          <a href="https://github.com/PixelAnay/Engram" target="_blank" rel="noopener">GitHub repository</a>
+          <a href="https://community.obsidian.md/plugins/engram-chat" target="_blank" rel="noopener">Obsidian plugin page</a>
+          <a href="https://github.com/PixelAnay/Engram/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="#top">Back to top</a>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span>With local models and local embeddings, nothing leaves your machine.</span>
+        <span>Not affiliated with Obsidian.</span>
+      </div>
+    </div>
+  </footer>
+
+  <script src="script.js"></script>
+  <script>if (!window.__engramReady) document.documentElement.classList.remove("js");</script>
+</body>
+</html>

@@ -2,7 +2,7 @@ import type { EngramSettings } from '../types';
 
 /** Changes to any of these require the vault index to be rebuilt. */
 export function scopeSignature(s: EngramSettings): string {
-  return JSON.stringify([s.scopeMode, [...(s.scopeFolders ?? [])].sort(), s.excludePatterns ?? []]);
+  return JSON.stringify([s.scopeMode, [...(s.scopeFolders ?? [])].sort()]);
 }
 
 /** Changes to any of these require a fresh provider and a connection check. */

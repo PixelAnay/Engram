@@ -31,7 +31,6 @@ export interface ToolCall {
 
 export type ProviderType = 'openai_compat' | 'anthropic';
 export type EditPermission = 'read_only' | 'read_append' | 'full_edit';
-export type ToolCallingMode = 'native' | 'prompt_injection' | 'disabled';
 export type ScopeMode = 'all' | 'allowlist' | 'denylist';
 
 export interface ProviderPreset {
@@ -39,7 +38,10 @@ export interface ProviderPreset {
   label: string;
   type: ProviderType;
   baseUrl: string;
-  isLocal: boolean;
+  /** The user types the address (local server, or a cloud API that is not in the list). */
+  editableUrl?: boolean;
+  /** Where to create an API key (cloud providers only). */
+  keyUrl?: string;
 }
 
 // ─── Persona Types ───────────────────────────────────────────────────────────
@@ -80,33 +82,25 @@ export interface EngramSettings {
   providerApiKey: string;
   /** API keys per provider preset id. A key is only ever sent to its own provider. */
   providerApiKeys?: Record<string, string>;
+  /** Model of the active provider. */
   model: string;
-  temperature: number;
+  /** Address and API format the user typed for each editable provider, restored when switching back. */
+  providerEndpoints?: Record<string, { baseUrl: string; type: ProviderType }>;
+  /** Last chosen model per provider preset id, restored when switching back. */
+  providerModels?: Record<string, string>;
 
   // Persona
   activePersonaId: string;
   personas: Persona[];
 
   // Memory
-  memoryPath: string;
   memoryEnabled: boolean;
   maxMemoryTokens: number;
-  autoExtractMemory: boolean;
 
   // Vault scope
   scopeMode: ScopeMode;
   scopeFolders: string[];
   editPermission: EditPermission;
-  excludePatterns: string[];
-
-  // Context
-  contextWindowTokens: number;
-  maxRecentMessages: number;
-  autoInjectNotes: number;
-  toolCallingMode: ToolCallingMode;
-  maxToolCallDepth: number;
-  /** Upper limit for the length of one model reply (tokens). Required by Anthropic. */
-  maxOutputTokens: number;
 
   // Embeddings
   ollamaEmbedEndpoint: string;
@@ -120,18 +114,8 @@ export interface EngramSettings {
   customEmbedModel?: string;
   customEmbedApiKey?: string;
 
-  // Edit safety
-  showDiffPreview: boolean;
-  diffPreviewThreshold: number;
-  showAdvancedSettings?: boolean;
-
   /** Version of the settings schema; used for one-time migrations. */
   settingsVersion?: number;
-
-  // Chat history persistence
-  /** Vault-relative path where chat sessions are stored as individual JSON files.
-   *  Defaults to '.engram/chats'. Change this to move the folder. */
-  chatHistoryPath: string;
 }
 
 // ─── Persisted Chat Session ───────────────────────────────────────────────────
@@ -149,7 +133,8 @@ export interface ChatSession {
 // ─── Stream / UI Event Types ──────────────────────────────────────────────────
 
 export interface StreamChunk {
-  type: 'token' | 'tool_start' | 'tool_end' | 'error' | 'done';
+  type: 'token' | 'tool_start' | 'tool_end' | 'error' | 'done' | 'notice';
+  /** Token text, or for 'notice' a short status note for the UI. */
   content?: string;
   toolName?: string;
   toolArgs?: string;

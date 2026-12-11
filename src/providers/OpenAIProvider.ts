@@ -2,7 +2,7 @@
  * providers/OpenAIProvider.ts
  *
  * OpenAI-compatible adapter. Covers ~90% of providers:
- *   OpenAI, DeepSeek, Mistral, Groq, xAI, Together, Moonshot, Qwen,
+ *   OpenAI, DeepSeek, Mistral, xAI, Together, Moonshot, Qwen,
  *   Perplexity, Cohere, Ollama, LM Studio, llama.cpp, OpenRouter,
  *   and Google Gemini (via its OpenAI-compat shim).
  *
@@ -14,6 +14,13 @@ import type { AIProvider, StreamOptions, ProviderStatus } from './types';
 import type { ChatMessage, StreamChunk, ToolCall } from '../types';
 import { requestUrl } from 'obsidian';
 import { sanitizeForApi } from './sanitize';
+import { normalizeModelIds, describeHttpError } from './modelList';
+import { STREAMING_BLOCKED_NOTICE } from './constants';
+
+/** requestUrl's .json getter throws on a non-JSON body (e.g. an HTML 404 page). */
+function safeJson(res: { json: unknown }): unknown {
+  try { return res.json; } catch { return null; }
+}
 
 // ─── Raw SSE types ────────────────────────────────────────────────────────────
 
@@ -46,6 +53,8 @@ export class OpenAIProvider implements AIProvider {
 
   private baseUrl: string;
   private apiKey: string;
+  /** Set once the browser has blocked streaming but a plain request got through. */
+  private streamingBlocked = false;
 
   constructor(name: string, baseUrl: string, apiKey: string) {
     this.name = name;
@@ -87,19 +96,23 @@ export class OpenAIProvider implements AIProvider {
   // ── List models ─────────────────────────────────────────────────────────────
 
   async listModels(): Promise<string[]> {
+    let res;
     try {
-      const res = await requestUrl({
+      res = await requestUrl({
         url: `${this.baseUrl}/models`,
         method: 'GET',
         headers: this.headers(),
         throw: false,
       });
-      if (res.status !== 200) return [];
-      const data = res.json as { data?: Array<{ id: string }> };
-      return (data?.data ?? []).map(m => m.id);
-    } catch {
-      return [];
+    } catch (e) {
+      throw new Error(`Could not reach ${this.baseUrl}: ${(e as Error).message}`);
     }
+    if (res.status !== 200) throw new Error(describeHttpError(res.status, safeJson(res)));
+    const data = (safeJson(res) as { data?: Array<{ id?: unknown }> } | null)?.data;
+    if (!Array.isArray(data)) {
+      throw new Error(`${this.baseUrl}/models did not return a model list. Check the base URL.`);
+    }
+    return normalizeModelIds(data.map(m => m?.id));
   }
 
   // ── Stream ──────────────────────────────────────────────────────────────────
@@ -111,13 +124,12 @@ export class OpenAIProvider implements AIProvider {
   ): Promise<{ toolCalls: ToolCall[]; text: string; finishReason: string | null }> {
     // Strict OpenAI-compat providers (DeepSeek, Mistral, Qwen, ...) reject empty
     // assistant messages, unknown fields and unanswered tool calls. Clean the history.
-    const sanitizedMessages = sanitizeForApi(messages, options.toolCallingMode);
+    const sanitizedMessages = sanitizeForApi(messages);
 
     const body: Record<string, unknown> = {
       model: options.model,
       messages: sanitizedMessages,
       stream: true,
-      temperature: options.temperature,
     };
 
     if (options.tools && options.tools.length > 0) {
@@ -131,6 +143,10 @@ export class OpenAIProvider implements AIProvider {
       if (/(^|\/\/)api\.openai\.com/.test(this.baseUrl)) body.max_completion_tokens = options.maxTokens;
       else body.max_tokens = options.maxTokens;
     }
+
+    // The browser's fetch is subject to CORS; requestUrl is not. Once fetch has
+    // been blocked for this server, go straight to the plain request.
+    if (this.streamingBlocked) return this.completeWithoutStreaming(body, options, onChunk);
 
     let response: Response;
     try {
@@ -149,9 +165,8 @@ export class OpenAIProvider implements AIProvider {
         onChunk({ type: 'done' });
         return { toolCalls: [], text: '', finishReason: 'abort' };
       }
-      const msg = `Connection failed: ${(e as Error).message}`;
-      onChunk({ type: 'error', error: msg });
-      return { toolCalls: [], text: '', finishReason: 'error' };
+      // "Failed to fetch" is what a CORS block looks like. Retry without streaming.
+      return this.completeWithoutStreaming(body, options, onChunk);
     }
 
     if (!response.ok) {
@@ -244,6 +259,70 @@ export class OpenAIProvider implements AIProvider {
       }));
 
     return { toolCalls, text: assistantText, finishReason };
+  }
+
+  // ── Non-streaming fallback ──────────────────────────────────────────────────
+
+  /**
+   * Same request through Obsidian's requestUrl, which ignores CORS. The whole
+   * reply arrives at once instead of token by token.
+   */
+  private async completeWithoutStreaming(
+    body: Record<string, unknown>,
+    options: StreamOptions,
+    onChunk: (chunk: StreamChunk) => void
+  ): Promise<{ toolCalls: ToolCall[]; text: string; finishReason: string | null }> {
+    let res;
+    try {
+      res = await requestUrl({
+        url: `${this.baseUrl}/chat/completions`,
+        method: 'POST',
+        headers: this.headers(),
+        body: JSON.stringify({ ...body, stream: false }),
+        throw: false,
+      });
+    } catch (e) {
+      onChunk({ type: 'error', error: `Connection failed: ${(e as Error).message}` });
+      return { toolCalls: [], text: '', finishReason: 'error' };
+    }
+
+    // requestUrl cannot be cancelled; drop the reply if the user pressed Stop meanwhile
+    if (options.signal?.aborted) {
+      onChunk({ type: 'done' });
+      return { toolCalls: [], text: '', finishReason: 'abort' };
+    }
+    if (res.status < 200 || res.status >= 300) {
+      onChunk({ type: 'error', error: `Provider error ${res.status}: ${(res.text ?? '').slice(0, 300)}` });
+      return { toolCalls: [], text: '', finishReason: 'error' };
+    }
+
+    const json = safeJson(res) as {
+      choices?: Array<{
+        message?: { content?: string | null; tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }> };
+        finish_reason?: string | null;
+      }>;
+    } | null;
+    const choice = json?.choices?.[0];
+    if (!choice) {
+      onChunk({ type: 'error', error: 'The server returned a reply in an unexpected format.' });
+      return { toolCalls: [], text: '', finishReason: 'error' };
+    }
+
+    this.streamingBlocked = true;
+    onChunk({ type: 'notice', content: STREAMING_BLOCKED_NOTICE });
+
+    const text = typeof choice.message?.content === 'string' ? choice.message.content : '';
+    if (text) onChunk({ type: 'token', content: text });
+
+    const toolCalls: ToolCall[] = (choice.message?.tool_calls ?? [])
+      .filter(tc => tc.function?.name)
+      .map(tc => ({
+        id: tc.id || `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        type: 'function' as const,
+        function: { name: tc.function!.name!, arguments: tc.function!.arguments ?? '' },
+      }));
+
+    return { toolCalls, text, finishReason: choice.finish_reason ?? 'stop' };
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────────────

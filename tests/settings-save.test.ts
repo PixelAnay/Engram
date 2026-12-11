@@ -40,9 +40,9 @@ describe('debounced text saves', () => {
 });
 
 describe('settings signatures', () => {
-  it('temperature changes affect neither signature', () => {
+  it('remembered models of other providers affect neither signature', () => {
     const a = clone();
-    const b = clone(); b.temperature = 1.3;
+    const b = clone(); b.providerModels = { openai: 'gpt-x' };
     expect(providerSignature(a)).toBe(providerSignature(b));
     expect(scopeSignature(a)).toBe(scopeSignature(b));
   });
@@ -54,7 +54,7 @@ describe('settings signatures', () => {
   });
   it('scope changes alter only the scope signature', () => {
     const a = clone();
-    const b = clone(); b.excludePatterns = ['X/**'];
+    const b = clone(); b.scopeMode = 'allowlist'; b.scopeFolders = ['X'];
     expect(scopeSignature(a)).not.toBe(scopeSignature(b));
     expect(providerSignature(a)).toBe(providerSignature(b));
   });

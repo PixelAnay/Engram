@@ -24,7 +24,7 @@ export type MemoryOp =
   | { type: 'remove'; id: string }
   | { type: 'clear' };
 
-export const MEMORY_HEADING = '# 💾 Stored Memories';
+export const MEMORY_HEADING = '# Stored Memories';
 export const MAX_FACT_LENGTH = 500;
 
 const ENTRY_RE = /^(\s*)-\s+\[(\d{4}-\d{2}-\d{2})\|([^\]]+)\]\s+(.+)$/;

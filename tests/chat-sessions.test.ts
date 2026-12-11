@@ -1,12 +1,11 @@
 import { describe, it, expect, vi } from 'vitest';
-import { App, TFile } from 'obsidian';
+import { App } from 'obsidian';
 import { ChatHistoryStore } from '../src/chat/ChatHistoryStore';
 import { ChatSessionService } from '../src/chat/ChatSessionService';
-import { OwnOpTracker } from '../src/chat/OwnOpTracker';
 import { SessionManager } from '../src/chat/SessionManager';
 import type { ChatSession } from '../src/types';
 
-const FOLDER = 'Intelligence/Chats';
+const FOLDER = '.obsidian/plugins/engram-chat/chats';
 
 const mk = (id: string, n = 1, updatedAt = 1000): ChatSession => ({
   id, title: `Chat ${id}`, createdAt: 1, updatedAt,
@@ -15,23 +14,13 @@ const mk = (id: string, n = 1, updatedAt = 1000): ChatSession => ({
 
 async function setup() {
   const app = new App();
-  let now = 1_000_000;
-  const tracker = new OwnOpTracker(5000, () => now);
-  const store = new ChatHistoryStore(app as any, FOLDER, tracker);
-  await app.vault.createFolder('Intelligence');
+  const store = new ChatHistoryStore(app as any, FOLDER);
   await store.initialize();
 
-  const active = new Set<string>();
   let changed = 0;
-  const service = new ChatSessionService(store, tracker, {
-    getActiveSessionIds: () => active,
+  const service = new ChatSessionService(store, {
     onChanged: () => { changed++; },
   });
-
-  // Same wiring as main.ts registerVaultEvents
-  app.vault.on('create', async (f: any) => { if (f instanceof TFile) await service.onFileChanged(f); });
-  app.vault.on('modify', async (f: any) => { if (f instanceof TFile) await service.onFileChanged(f); });
-  app.vault.on('delete', (f: any) => { if (f instanceof TFile) service.onFileDeleted(f.path); });
 
   const plugin: any = {
     app,
@@ -43,15 +32,13 @@ async function setup() {
   };
   const sm = new SessionManager(plugin);
 
-  const settle = () => new Promise(r => setTimeout(r, 15));
-  const filePath = (id: string) => `${FOLDER}/${id}.json`;
-  const exists = (id: string) => app.vault.getAbstractFileByPath(filePath(id)) instanceof TFile;
+  const exists = (id: string) => store.exists(id);
   const readJson = async (id: string) =>
-    JSON.parse(await app.vault.read(app.vault.getAbstractFileByPath(filePath(id)) as TFile));
+    JSON.parse(await app.vault.adapter.read(`${FOLDER}/${id}.json`));
 
   return {
-    app, store, service, sm, tracker, active, settle, exists, readJson,
-    advance: (ms: number) => { now += ms; },
+    app, store, service, sm, settle: () => new Promise(r => setTimeout(r, 15)),
+    exists, readJson,
     get changed() { return changed; },
   };
 }
@@ -64,13 +51,13 @@ describe('/clear keeps the chat', () => {
     env.service.upsert({ ...s, messages: mk('x', 2).messages });
     await env.service.flushAll();
     await env.settle();
-    expect(env.exists(s.id)).toBe(true);
+    expect(await env.exists(s.id)).toBe(true);
 
     env.sm.clearCurrentMessages();
     await env.settle();
 
-    expect(env.exists(s.id)).toBe(false);                       // no file for an empty chat
-    expect(env.service.sessions.map(x => x.id)).toContain(s.id); // but still in memory / UI
+    expect(await env.exists(s.id)).toBe(false);                    // no file for an empty chat
+    expect(env.service.sessions.map(x => x.id)).toContain(s.id);    // but still in memory / UI
     expect(env.sm.currentId).toBe(s.id);
     expect(env.sm.currentSession?.messages).toEqual([]);
     expect(env.sm.currentSession?.title).toBe('New chat');
@@ -83,19 +70,19 @@ describe('saving', () => {
     try {
       const env = await setup();
       env.service.upsert(mk('a'));
-      expect(env.exists('a')).toBe(false);
+      expect(await env.exists('a')).toBe(false);
       await vi.advanceTimersByTimeAsync(900);
-      expect(env.exists('a')).toBe(true);
+      expect(await env.exists('a')).toBe(true);
     } finally { vi.useRealTimers(); }
   });
 
   it('flushAll (unload / quit / view close) writes pending changes immediately', async () => {
     const env = await setup();
     env.service.upsert(mk('a', 3));
-    expect(env.exists('a')).toBe(false);
+    expect(await env.exists('a')).toBe(false);
     expect(env.service.hasPending('a')).toBe(true);
     await env.service.flushAll();
-    expect(env.exists('a')).toBe(true);
+    expect(await env.exists('a')).toBe(true);
     expect((await env.readJson('a')).messages).toHaveLength(3);
     expect(env.service.hasPending()).toBe(false);
   });
@@ -106,92 +93,24 @@ describe('saving', () => {
     env.service.upsert({ ...a, messages: mk('a', 2).messages });
     const b = mk('b');
     env.service.upsert(b);
-    expect(env.exists(a.id)).toBe(false);
+    expect(await env.exists(a.id)).toBe(false);
     env.sm.switchTo('b');
     await env.settle();
-    expect(env.exists(a.id)).toBe(true);
+    expect(await env.exists(a.id)).toBe(true);
   });
 });
 
-describe('outside changes vs our own', () => {
-  it('an outside delete removes the session', async () => {
-    const env = await setup();
-    env.service.upsert(mk('a'));
-    await env.service.flushAll();
-    env.advance(6000); // past the own-write window
-    const before = env.changed;
-    await env.app.vault.delete(env.app.vault.getAbstractFileByPath(`${FOLDER}/a.json`) as TFile);
-    await env.settle();
-    expect(env.service.sessions.find(s => s.id === 'a')).toBeUndefined();
-    expect(env.changed).toBeGreaterThan(before);
-  });
-
-  it('our own delete does not remove an empty session from the UI', async () => {
-    const env = await setup();
-    env.service.upsert(mk('a'));
-    await env.service.flushAll();
-    env.service.upsert({ ...mk('a'), messages: [] });
-    await env.settle();
-    expect(env.service.sessions.find(s => s.id === 'a')).toBeDefined();
-  });
-
-  it('a new outside file is picked up', async () => {
-    const env = await setup();
-    const incoming = mk('remote', 2, 5000);
-    await env.app.vault.create(`${FOLDER}/remote.json`, JSON.stringify({ schemaVersion: 1, ...incoming }));
-    await env.settle();
-    expect(env.service.sessions.find(s => s.id === 'remote')?.messages).toHaveLength(2);
-  });
-
-  it('an outside modify with a newer updatedAt replaces the in-memory copy; an older one does not', async () => {
+describe('loadAll', () => {
+  it('loads every session previously saved to the store', async () => {
     const env = await setup();
     env.service.upsert(mk('a', 1, 2000));
+    env.service.upsert(mk('b', 2, 3000));
     await env.service.flushAll();
-    env.advance(6000);
 
-    const file = env.app.vault.getAbstractFileByPath(`${FOLDER}/a.json`) as TFile;
-    await env.app.vault.modify(file, JSON.stringify({ schemaVersion: 1, ...mk('a', 4, 9000) }));
-    await env.settle();
-    expect(env.service.sessions.find(s => s.id === 'a')?.messages).toHaveLength(4);
-
-    await env.app.vault.modify(file, JSON.stringify({ schemaVersion: 1, ...mk('a', 1, 100) }));
-    await env.settle();
-    expect(env.service.sessions.find(s => s.id === 'a')?.messages).toHaveLength(4);
-  });
-
-  it('events from our own writes are ignored', async () => {
-    const env = await setup();
-    env.service.upsert(mk('a', 2, 3000));
-    await env.service.flushAll();
-    await env.settle();
-    // Even though the file is "newer-or-equal", no reload happened
-    expect(env.changed).toBe(0);
-  });
-
-  it('an outside delete never drops unsaved local changes', async () => {
-    const env = await setup();
-    env.service.upsert(mk('a'));
-    await env.service.flushAll();
-    env.advance(6000);
-    env.service.upsert(mk('a', 3, 4000)); // unsaved edit
-    await env.app.vault.delete(env.app.vault.getAbstractFileByPath(`${FOLDER}/a.json`) as TFile);
-    await env.settle();
-    expect(env.service.sessions.find(s => s.id === 'a')?.messages).toHaveLength(3);
-    await env.service.flushAll();
-    expect(env.exists('a')).toBe(true);
-  });
-});
-
-describe('syncFromVault', () => {
-  it('keeps unsaved chats and empty chats that are open in a view', async () => {
-    const env = await setup();
-    const open = env.sm.createAndActivate();
-    env.active.add(open.id);
-    env.service.upsert(mk('unsaved', 2));
-    await env.app.vault.create(`${FOLDER}/disk.json`, JSON.stringify({ schemaVersion: 1, ...mk('disk') }));
-    await env.service.syncFromVault();
-    const ids = env.service.sessions.map(s => s.id).sort();
-    expect(ids).toEqual([open.id, 'disk', 'unsaved'].sort());
+    const fresh = new ChatSessionService(env.store, { onChanged: () => {} });
+    const count = await fresh.loadAll();
+    expect(count).toBe(2);
+    expect(fresh.sessions.map(s => s.id).sort()).toEqual(['a', 'b']);
   });
 });
 

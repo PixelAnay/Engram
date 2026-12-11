@@ -12,8 +12,9 @@ import type { ToolExecutor } from '../tools';
 import { OpenAIProvider } from './OpenAIProvider';
 import { AnthropicProvider } from './AnthropicProvider';
 import { PROVIDER_PRESETS } from '../settings';
-import { TOOL_DEFINITIONS, TOOL_INJECTION_PROMPT } from '../tools';
+import { TOOL_DEFINITIONS } from '../tools';
 import { getProviderApiKey } from '../utils/apiKeys';
+import { MAX_TOOL_CALL_DEPTH, MAX_OUTPUT_TOKENS } from '../constants';
 
 /** What runTurn yields: the working message list, plus an error if the turn failed. */
 export interface TurnResult {
@@ -76,6 +77,11 @@ export class ProviderFactory {
     return status.modelFound === false ? `${status.model} (not in server's model list)` : status.model;
   }
 
+  /** Chat models offered by the configured provider. Throws a readable error on failure. */
+  async listModels(): Promise<string[]> {
+    return this.provider.listModels();
+  }
+
   /**
    * Run a full conversation turn, handling tool calls up to maxDepth.
    * Yields the working message list when the turn ends. A turn that fails
@@ -88,21 +94,7 @@ export class ProviderFactory {
   ): AsyncGenerator<TurnResult> {
     const workingMessages: ChatMessage[] = [...messages];
     let depth = 0;
-    const maxDepth = this.settings.maxToolCallDepth;
-
-    // Inject the tool prompt if using prompt injection (H-02)
-    if (this.settings.toolCallingMode === 'prompt_injection') {
-      const sysIdx = workingMessages.findIndex(m => m.role === 'system');
-      if (sysIdx >= 0) {
-        const sysMsg = workingMessages[sysIdx];
-        if (typeof sysMsg.content === 'string' && !sysMsg.content.includes('Available tools:')) {
-          workingMessages[sysIdx] = {
-            ...sysMsg,
-            content: sysMsg.content + '\n\n' + TOOL_INJECTION_PROMPT,
-          };
-        }
-      }
-    }
+    const maxDepth = MAX_TOOL_CALL_DEPTH;
 
     // Each turn owns its controller. A late-finishing old turn can never clear or
     // abort the controller of a newer turn.
@@ -123,20 +115,17 @@ export class ProviderFactory {
           return;
         }
 
-        const useNative = this.settings.toolCallingMode === 'native' && this.provider.supportsTools;
+        const useNative = this.provider.supportsTools;
 
         const streamOptions: StreamOptions = {
           model: this.settings.model || '',
-          temperature: this.settings.temperature,
           signal: controller.signal,
-          toolCallingMode: this.settings.toolCallingMode,
           ...(useNative ? { tools: TOOL_DEFINITIONS, toolChoice: 'auto' } : {}),
         };
 
         // One explicit reply limit for every provider (required by Anthropic).
         // Not derived from the context window: that is the INPUT size.
-        const configured = Math.floor(Number(this.settings.maxOutputTokens));
-        streamOptions.maxTokens = configured > 0 ? configured : 4096;
+        streamOptions.maxTokens = MAX_OUTPUT_TOKENS;
 
         let result: { toolCalls: ToolCall[]; text: string; finishReason: string | null };
 
@@ -150,7 +139,7 @@ export class ProviderFactory {
           return;
         }
 
-        let { toolCalls, text: assistantText, finishReason } = result;
+        const { toolCalls, text: assistantText, finishReason } = result;
 
         // The provider already reported the details through the error chunk.
         // Do NOT store an assistant message for a failed request.
@@ -158,20 +147,6 @@ export class ProviderFactory {
           onChunk({ type: 'done' });
           yield { messages: workingMessages, error: lastError || 'The request failed.' };
           return;
-        }
-
-        // Prompt-injection fallback: parse <tool_call> blocks from text
-        if (
-          this.settings.toolCallingMode === 'prompt_injection' &&
-          assistantText &&
-          toolCalls.length === 0
-        ) {
-          const injected = parseInjectionToolCalls(assistantText);
-          if (injected.length > 0) {
-            toolCalls = injected;
-            assistantText = assistantText.replace(/<tool_call>[\s\S]*?<\/tool_call>/g, '').trim();
-            finishReason = 'tool_calls';
-          }
         }
 
         const aborted = finishReason === 'abort' || controller.signal.aborted;
@@ -245,30 +220,4 @@ export class ProviderFactory {
       if (this.abortController === controller) this.abortController = null;
     }
   }
-}
-
-// ─── Prompt-injection parser (unchanged from old llm.ts) ─────────────────────
-
-export function parseInjectionToolCalls(text: string): ToolCall[] {
-  const calls: ToolCall[] = [];
-  const regex = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
-  let match: RegExpExecArray | null;
-
-  while ((match = regex.exec(text)) !== null) {
-    try {
-      const parsed = JSON.parse(match[1]) as { name: string; arguments: Record<string, unknown> };
-      if (parsed.name) {
-        calls.push({
-          id: `inj_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-          type: 'function',
-          function: {
-            name: parsed.name,
-            arguments: JSON.stringify(parsed.arguments ?? {}),
-          },
-        });
-      }
-    } catch { /* skip malformed */ }
-  }
-
-  return calls;
 }

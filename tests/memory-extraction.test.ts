@@ -4,27 +4,25 @@ import { DEFAULT_SETTINGS } from '../src/settings';
 import { collectSelectedFacts } from '../src/ui/MemoryReviewModal';
 import { MemoryExtractor } from '../src/memory/MemoryExtractor';
 import { makeEnv } from './helpers';
-import { parseEntries } from '../src/memory/memoryFormat';
 
 describe('settings migration', () => {
-  it('turns auto-extract off once for existing users and explains why', () => {
-    const stored = { autoExtractMemory: true, model: 'x' };
+  it('drops the removed memory settings once', () => {
+    const stored = { settingsVersion: 5, memoryPath: 'Intelligence/Memory.md', autoExtractMemory: true, showAdvancedSettings: true, model: 'x' };
     const first = migrateSettings(stored, DEFAULT_SETTINGS);
-    expect(first.settings.autoExtractMemory).toBe(false);
+    for (const key of ['memoryPath', 'autoExtractMemory', 'showAdvancedSettings']) {
+      expect(first.settings).not.toHaveProperty(key);
+    }
+    expect(first.settings.model).toBe('x');
     expect(first.settings.settingsVersion).toBe(SETTINGS_VERSION);
-    expect(first.messages).toHaveLength(1);
     expect(first.changed).toBe(true);
-
-    // The user turns it back on later; the migration must NOT run again
-    const second = migrateSettings({ ...first.settings, autoExtractMemory: true }, DEFAULT_SETTINGS);
-    expect(second.settings.autoExtractMemory).toBe(true);
-    expect(second.messages).toHaveLength(0);
-    expect(second.changed).toBe(false);
+    expect(first.messages).toHaveLength(0);
   });
 
-  it('new installs default to off with nothing to report', () => {
+  it('new installs have none of the removed settings', () => {
     const r = migrateSettings(undefined, DEFAULT_SETTINGS);
-    expect(r.settings.autoExtractMemory).toBe(false);
+    for (const key of ['memoryPath', 'autoExtractMemory', 'showAdvancedSettings']) {
+      expect(r.settings).not.toHaveProperty(key);
+    }
     expect(r.messages).toHaveLength(0);
     expect(r.settings.settingsVersion).toBe(SETTINGS_VERSION);
   });
@@ -76,23 +74,17 @@ describe('MemoryExtractor', () => {
 
   it('extractCandidates returns facts and writes nothing', async () => {
     const seed = '# 💾 Stored Memories\n\n';
-    const env = await makeEnv({ files: { 'Intelligence/Memory.md': seed } });
+    const env = await makeEnv({ memory: seed });
     const ex = extractorWith(env, '["The user lives in Berlin.", "The user is a nurse."]');
     const c = await ex.extractCandidates(convo);
     expect(c).toEqual(['The user lives in Berlin.', 'The user is a nurse.']);
-    expect(await env.read('Intelligence/Memory.md')).toBe(seed);
+    expect(await env.readMemory()).toBe(seed);
   });
 
   it('a provider error is surfaced instead of looking like "nothing found"', async () => {
-    const env = await makeEnv({ files: { 'Intelligence/Memory.md': '# 💾 Stored Memories\n\n' } });
+    const env = await makeEnv({ memory: '# 💾 Stored Memories\n\n' });
     const ex = extractorWith(env, '', 'Provider error 401');
     await expect(ex.extractCandidates(convo)).rejects.toThrow('401');
   });
 
-  it('extractAndSave (opt-in auto mode) still saves', async () => {
-    const env = await makeEnv({ files: { 'Intelligence/Memory.md': '# 💾 Stored Memories\n\n' } });
-    const ex = extractorWith(env, '["The user lives in Berlin."]');
-    expect(await ex.extractAndSave(convo)).toBe(1);
-    expect(parseEntries((await env.read('Intelligence/Memory.md'))!)).toHaveLength(1);
-  });
 });

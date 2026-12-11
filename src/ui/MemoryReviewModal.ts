@@ -37,7 +37,7 @@ class MemoryReviewModal extends Modal {
     super(app);
     this.items = candidates.map(text => ({ text, checked: true }));
     this.onSubmit = onSubmit;
-    this.titleEl.setText('🧠 Save to memory?');
+    this.titleEl.setText('Save to memory?');
   }
 
   onOpen(): void {

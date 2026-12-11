@@ -8,7 +8,7 @@
  * an at-a-glance sense of how much context window remains.
  *
  * Usage:
- *   const bar = new TokenBudgetBar(footerEl, plugin.settings.contextWindowTokens);
+ *   const bar = new TokenBudgetBar(footerEl, CONTEXT_WINDOW_TOKENS);
  *   bar.update(estimateMessagesTokens(messages));
  *   // … later, when settings change:
  *   bar.setMax(newMax);

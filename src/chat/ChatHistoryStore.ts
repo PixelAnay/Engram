@@ -1,19 +1,17 @@
 /**
  * ChatHistoryStore.ts
  *
- * Persists each chat session as an individual JSON file inside a visible folder
- * in the user's vault (default: `Intelligence/Chats/`).
- *
- * Why vault files instead of data.json?
- *   - Vault files are synced by iCloud, Obsidian Sync, Dropbox, Git, etc.
- *   - data.json lives inside .obsidian/plugins/ which most sync tools skip.
- *   - One file per session → only changed sessions cause sync conflicts.
- *   - A visible folder (not dot-prefixed) works reliably across all sync tools.
+ * Persists each chat session as an individual JSON file inside a folder owned
+ * by the plugin itself (inside .obsidian/plugins/<id>/chats), never inside a
+ * visible vault folder. This uses the vault adapter (raw filesystem access),
+ * not the vault's note API, so chat files never show up in the file explorer,
+ * are never indexed as notes, and never fire vault 'create'/'modify'/'delete'
+ * events.
  */
 
-import { App, TFile, TFolder, normalizePath } from 'obsidian';
+import { normalizePath } from 'obsidian';
+import type { App } from 'obsidian';
 import type { ChatSession, ChatMessage } from '../types';
-import type { OwnOpTracker } from './OwnOpTracker';
 
 /** Current on-disk schema version. Increment when the shape of ChatSession changes. */
 const SCHEMA_VERSION = 1;
@@ -21,15 +19,13 @@ const SCHEMA_VERSION = 1;
 export class ChatHistoryStore {
   private app: App;
   private folderPath: string;
-  private tracker?: OwnOpTracker;
 
-  constructor(app: App, folderPath: string, tracker?: OwnOpTracker) {
+  constructor(app: App, folderPath: string) {
     this.app = app;
     this.folderPath = normalizePath(folderPath);
-    this.tracker = tracker;
   }
 
-  /** Current storage folder (vault-relative, normalized). */
+  /** Current storage folder (relative to the vault root, normalized). */
   get path(): string {
     return this.folderPath;
   }
@@ -38,53 +34,48 @@ export class ChatHistoryStore {
 
   /** Ensure the storage folder exists. Call once on plugin load. */
   async initialize(): Promise<void> {
-    await this.ensureFolder(this.folderPath);
-  }
-
-  /** Update the folder path (called after settings change). */
-  setFolderPath(folderPath: string): void {
-    this.folderPath = normalizePath(folderPath);
+    await this.ensureFolder();
   }
 
   async loadAll(): Promise<ChatSession[]> {
-    const folder = this.app.vault.getAbstractFileByPath(this.folderPath);
-    if (!(folder instanceof TFolder)) return [];
+    const adapter = this.app.vault.adapter;
+    if (!(await adapter.exists(this.folderPath))) return [];
 
     const sessions: ChatSession[] = [];
+    const { files } = await adapter.list(this.folderPath);
 
-    for (const child of folder.children) {
-      if (!(child instanceof TFile) || child.extension !== 'json') continue;
+    for (const filePath of files) {
+      if (!filePath.endsWith('.json')) continue;
 
       try {
         let raw = '';
         try {
-          raw = await this.app.vault.read(child);
+          raw = await adapter.read(filePath);
           const parsed: unknown = JSON.parse(raw);
           const session = this.deserialize(parsed);
           if (session) {
             sessions.push(session);
             continue;
           }
+          throw new Error('invalid session shape');
         } catch (e) {
-          console.warn(`[Engram] Primary file "${child.path}" corrupt, attempting recovery from .bak:`, e);
-          const bakPath = child.path + '.bak';
-          const bakFile = this.app.vault.getAbstractFileByPath(bakPath);
-          if (bakFile instanceof TFile) {
-            raw = await this.app.vault.read(bakFile);
+          console.warn(`[Engram] Primary file "${filePath}" corrupt, attempting recovery from .bak:`, e);
+          const bakPath = `${filePath}.bak`;
+          if (await adapter.exists(bakPath)) {
+            raw = await adapter.read(bakPath);
             const parsed: unknown = JSON.parse(raw);
             const session = this.deserialize(parsed);
             if (session) {
               sessions.push(session);
               // Restore backup to primary location
-              this.tracker?.mark(child.path);
-              await this.app.vault.modify(child, raw);
+              await adapter.write(filePath, raw);
               continue;
             }
           }
           throw e; // rethrow if backup recovery also fails
         }
       } catch (e) {
-        console.warn(`[Engram] ChatHistoryStore: skipping corrupt file "${child.path}":`, e);
+        console.warn(`[Engram] ChatHistoryStore: skipping corrupt file "${filePath}":`, e);
       }
     }
 
@@ -92,26 +83,18 @@ export class ChatHistoryStore {
   }
 
   async save(session: ChatSession): Promise<void> {
-    await this.ensureFolder(this.folderPath);
+    await this.ensureFolder();
+    const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(session.id);
-    // Events caused by this write are ours, not an outside change
-    this.tracker?.mark(filePath);
 
-    const existing = this.app.vault.getAbstractFileByPath(filePath);
-    if (existing instanceof TFile) {
+    if (await adapter.exists(filePath)) {
       // Create backup copy of existing file before writing to protect against corruption
       try {
-        const current = await this.app.vault.read(existing);
+        const current = await adapter.read(filePath);
         if (current && current.trim().length > 0) {
-          const bakPath = filePath + '.bak';
-          const bakFile = this.app.vault.getAbstractFileByPath(bakPath);
-          if (bakFile instanceof TFile) {
-            await this.app.vault.modify(bakFile, current);
-          } else {
-            await this.app.vault.create(bakPath, current);
-          }
+          await adapter.write(`${filePath}.bak`, current);
 
-          // Preserve original session createdAt timestamp if available (H-27)
+          // Preserve original session createdAt timestamp if available
           try {
             const parsed = JSON.parse(current) as { createdAt?: unknown } | null;
             if (parsed && typeof parsed.createdAt === 'number') {
@@ -124,45 +107,29 @@ export class ChatHistoryStore {
       } catch (err) {
         console.warn(`[Engram] Failed to create session backup for ${session.id}:`, err);
       }
-      const content = JSON.stringify(this.serialize(session), null, 2);
-      await this.app.vault.modify(existing, content);
-    } else {
-      const content = JSON.stringify(this.serialize(session), null, 2);
-      try {
-        await this.app.vault.create(filePath, content);
-      } catch (err) {
-        // If file already exists, it is a TOCTOU race. Retry modifying the existing file (M-09)
-        const retryFile = this.app.vault.getAbstractFileByPath(filePath);
-        if (retryFile instanceof TFile) {
-          await this.app.vault.modify(retryFile, content);
-        } else {
-          throw err;
-        }
-      }
     }
+
+    const content = JSON.stringify(this.serialize(session), null, 2);
+    await adapter.write(filePath, content);
   }
 
-  /**
-   * Delete the vault file for a session, following the user's file deletion
-   * preference (system trash, Obsidian trash or permanent delete).
-   */
+  /** Delete the stored file for a session (and its backup, if any). */
   async delete(id: string): Promise<void> {
+    const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(id);
-    const file = this.app.vault.getAbstractFileByPath(filePath);
-    if (file instanceof TFile) {
-      this.tracker?.mark(filePath);
-      await this.app.fileManager.trashFile(file);
-    }
+    if (await adapter.exists(filePath)) await adapter.remove(filePath);
+    const bakPath = `${filePath}.bak`;
+    if (await adapter.exists(bakPath)) await adapter.remove(bakPath);
   }
 
   /** Load and parse a single session file by ID. Returns null if missing/corrupt. */
   async loadOne(id: string): Promise<ChatSession | null> {
+    const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(id);
-    const file = this.app.vault.getAbstractFileByPath(filePath);
-    if (!(file instanceof TFile)) return null;
+    if (!(await adapter.exists(filePath))) return null;
 
     try {
-      const raw = await this.app.vault.read(file);
+      const raw = await adapter.read(filePath);
       return this.deserialize(JSON.parse(raw));
     } catch (e) {
       console.warn(`[Engram] ChatHistoryStore: failed to load session "${id}":`, e);
@@ -170,85 +137,9 @@ export class ChatHistoryStore {
     }
   }
 
-  /** Returns true if the vault file for the given ID exists. */
-  exists(id: string): boolean {
-    return this.app.vault.getAbstractFileByPath(this.sessionPath(id)) instanceof TFile;
-  }
-
-  /**
-   * Returns true if the given vault file path belongs to this store's folder.
-   * Use this in vault event handlers to filter relevant file changes.
-   */
-  isOwnedPath(filePath: string): boolean {
-    const normalised = normalizePath(filePath);
-    return normalised.startsWith(this.folderPath + '/') && normalised.endsWith('.json');
-  }
-
-  /**
-   * Extract a session ID from a vault file path managed by this store.
-   * Returns null if the path is not a valid store path.
-   */
-  idFromPath(filePath: string): string | null {
-    if (!this.isOwnedPath(filePath)) return null;
-    const fileName = filePath.split('/').pop() ?? '';
-    return fileName.replace(/\.json$/, '') || null;
-  }
-
-  /**
-   * Migrate all JSON files from `oldFolderPath` into the current folder.
-   * Used for the one-time `.engram/chats` → `Intelligence/Chats` move.
-   * After all files are moved, removes the old (now-empty) folder.
-   * Returns the number of sessions migrated.
-   */
-  async migrateFrom(oldFolderPath: string): Promise<number> {
-    const normOld = normalizePath(oldFolderPath);
-    const oldFolder = this.app.vault.getAbstractFileByPath(normOld);
-    if (!(oldFolder instanceof TFolder)) return 0;
-
-    await this.ensureFolder(this.folderPath);
-    let count = 0;
-
-    for (const child of [...oldFolder.children]) {
-      if (!(child instanceof TFile)) continue;
-
-      // Safety copies travel with their chats (not counted, never overwrite)
-      if (child.name.endsWith('.json.bak')) {
-        const bakNew = normalizePath(`${this.folderPath}/${child.name}`);
-        try {
-          if (this.app.vault.getAbstractFileByPath(bakNew)) await this.app.fileManager.trashFile(child);
-          else await this.app.vault.rename(child, bakNew);
-        } catch (e) {
-          console.warn(`[Engram] migrateFrom: could not move "${child.path}":`, e);
-        }
-        continue;
-      }
-
-      if (child.extension !== 'json') continue;
-      try {
-        const newPath = normalizePath(`${this.folderPath}/${child.name}`);
-        const existing = this.app.vault.getAbstractFileByPath(newPath);
-        if (existing instanceof TFile) {
-          // Already exists in new location — skip to avoid overwriting newer data
-          await this.app.fileManager.trashFile(child);
-        } else {
-          this.tracker?.mark(newPath);
-          await this.app.vault.rename(child, newPath);
-          count++; // Only increment if actually migrated, not deleted as duplicate (M-11)
-        }
-      } catch (e) {
-        console.warn(`[Engram] migrateFrom: could not move "${child.path}":`, e);
-      }
-    }
-
-    // Delete old folder if now empty
-    try {
-      const refreshed = this.app.vault.getAbstractFileByPath(normOld);
-      if (refreshed instanceof TFolder && refreshed.children.length === 0) {
-        await this.app.fileManager.trashFile(refreshed);
-      }
-    } catch { /* best-effort */ }
-
-    return count;
+  /** Returns true if the stored file for the given ID exists. */
+  async exists(id: string): Promise<boolean> {
+    return this.app.vault.adapter.exists(this.sessionPath(id));
   }
 
   // ── Private ────────────────────────────────────────────────────────────────
@@ -258,15 +149,16 @@ export class ChatHistoryStore {
   }
 
   /** Create the folder and every missing parent (e.g. "AI/Chats" needs "AI" first). */
-  private async ensureFolder(path: string): Promise<void> {
-    if (this.app.vault.getAbstractFileByPath(path) instanceof TFolder) return;
+  private async ensureFolder(): Promise<void> {
+    const adapter = this.app.vault.adapter;
+    if (await adapter.exists(this.folderPath)) return;
     let current = '';
-    for (const segment of path.split('/')) {
+    for (const segment of this.folderPath.split('/')) {
       if (!segment) continue;
       current = current ? `${current}/${segment}` : segment;
-      if (this.app.vault.getAbstractFileByPath(current)) continue;
+      if (await adapter.exists(current)) continue;
       try {
-        await this.app.vault.createFolder(current);
+        await adapter.mkdir(current);
       } catch {
         // Folder may have been created concurrently — that's fine.
       }
@@ -293,7 +185,7 @@ export class ChatHistoryStore {
     const raw = input as Record<string, unknown> | null;
     if (!raw || typeof raw.id !== 'string' || !Array.isArray(raw.messages)) return null;
 
-    // Validate and sanitize the messages structure to filter out nulls/malformed shapes (M-10)
+    // Validate and sanitize the messages structure to filter out nulls/malformed shapes
     const sanitizedMessages: ChatMessage[] = [];
     for (const entry of raw.messages as unknown[]) {
       const msg = entry as Partial<ChatMessage> | null;

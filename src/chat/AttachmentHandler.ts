@@ -79,7 +79,7 @@ function showPdfPageRangeModal(
   const modal = overlay.createDiv({ cls: 'engram-modal' });
 
   const title = modal.createDiv({ cls: 'engram-modal-title' });
-  title.textContent = `📄 PDF: ${fileName}`;
+  title.textContent = `PDF: ${fileName}`;
 
   const subtitle = modal.createDiv({ cls: 'engram-modal-subtitle' });
   subtitle.textContent = `${totalPages} pages — select which pages to send`;
@@ -103,7 +103,7 @@ function showPdfPageRangeModal(
   toInput.value = String(Math.min(totalPages, 14));
 
   const warning = modal.createDiv({ cls: 'engram-modal-warning' });
-  warning.textContent = '⚠️ Each page is sent as an image. More pages = larger context. Recommend ≤ 14.';
+  warning.textContent = 'Each page is sent as an image. More pages = larger context. Recommend \u2264 14.';
 
   const btns = modal.createDiv({ cls: 'engram-modal-btns' });
 
@@ -184,7 +184,7 @@ export class AttachmentHandler {
               console.error(`[Engram] Failed to render PDF page ${p}:`, e);
             }
           }
-          new Notice(`✅ Loaded ${to - from + 1} pages from ${file.name}`);
+          new Notice(`Loaded ${to - from + 1} pages from ${file.name}`);
           resolve();
         };
         showPdfPageRangeModal(

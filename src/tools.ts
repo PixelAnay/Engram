@@ -307,36 +307,6 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
   },
 ];
 
-// ─── Prompt-Injection Template (fallback mode) ────────────────────────────────
-
-export const TOOL_INJECTION_PROMPT = `
-You have access to the following vault tools. When you need to use a tool, output ONLY a JSON block wrapped in <tool_call> tags, then stop and wait for the result. Do not output anything else on the same line.
-
-Available tools:
-- search_vault(query, tags?, full_text?, limit?): Search notes by keyword/tag
-- read_note(path): Read full content of a note
-- list_folder(path): List notes in a folder
-- append_to_note(path, content): Append text to a note
-- edit_note(path, mode, old_text?, new_text?, new_content?, occurrence?): Edit a note (occurrence: 1-based index, -1 = all)
-- create_note(path, content, overwrite?): Create a new note
-- open_note(paths): Open one or more notes in editor tabs
-- move_note(source, destination): Move a note to a new path
-- rename_note(path, new_name): Rename a note (same folder)
-- copy_note(source, destination): Copy a note to a new path
-- delete_note(path, confirm): Delete a note permanently (confirm must be true)
-- create_folder(path): Create a new folder
-- save_memory(fact): Save a new fact to long-term memory
-- update_memory(id, fact): Change the text of one existing memory entry
-- delete_memory(id): Delete a memory entry by its ID
-
-Format:
-<tool_call>
-{"name": "tool_name", "arguments": {"arg": "value"}}
-</tool_call>
-
-⚠️ MEMORY FILE PROTECTION: Never use edit_note, create_note, append_to_note, or delete_note on the memory file path. Use save_memory(), update_memory() and delete_memory() ONLY for memory operations.
-`.trim();
-
 // ─── Undo History ────────────────────────────────────────────────────────────
 
 export interface UndoEntry {
@@ -377,30 +347,15 @@ export class ToolExecutor {
     this.memoryManager = mm;
   }
 
-  // ── Memory path guard ───────────────────────────────────────────────────────────────
-
-  /**
-   * Returns true if the given (already-validated) path resolves to the
-   * memory file. Direct writes to this path are forbidden via normal
-   * note tools; they must go through save_memory / delete_memory.
-   */
-  private isMemoryPath(path: string): boolean {
-    // Independent of memoryEnabled: the file stays protected even with memory switched off.
-    const memPath = (this.settings.memoryPath ?? '').trim();
-    return memPath.length > 0 && path.trim().toLowerCase() === memPath.trim().toLowerCase();
-  }
+  // Protected paths
 
   /**
    * Error text if `path` is protected from modification (the memory file, the
    * chat history folder, or any folder containing them), otherwise null.
    */
   private protectedError(path: string): string | null {
-    if (this.isMemoryPath(path)) {
-      return 'Error: The memory file is write-protected. Use save_memory(), update_memory() or delete_memory() instead.';
-    }
     if (isProtectedPath(path, this.settings)) {
-      return `Error: "${path}" is protected because it is, or contains, the memory file or the chat history. ` +
-        'It cannot be changed, moved, copied or deleted with tools.';
+      return `Error: "${path}" is protected. It cannot be changed, moved, copied or deleted with tools.`;
     }
     return null;
   }
@@ -550,9 +505,6 @@ export class ToolExecutor {
       }
     }
 
-    // Filter out memory file path to prevent leaking memory content (C-07)
-    const memPath = (this.settings.memoryPath ?? '').trim().toLowerCase();
-    metaResults = metaResults.filter(r => r.path.toLowerCase() !== memPath);
 
     if (metaResults.length === 0) return 'No notes found matching your search.';
 
@@ -573,17 +525,6 @@ export class ToolExecutor {
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
     }
-    // Memory file redirect: memory is already in system prompt; re-reading wastes tokens.
-    if (this.isMemoryPath(path)) {
-      const content = await this.indexer.readNote(path);
-      if (content === null) return `Error: Note not found or excluded: ${path}`;
-      return 'Note: Memory is already loaded in your system context — refer to the ' +
-        '"What You Know About This User" section above. ' +
-        'To save a new memory use save_memory(fact). To delete one use delete_memory(id).\n' +
-        'However, if you recently called save_memory() or delete_memory() in this turn, here is the current live content of the memory file:\n\n' +
-        `Content of "${path}":\n\n${content}`;
-    }
-
     const content = await this.indexer.readNote(path);
     if (content === null) return `Error: Note not found or excluded: ${path}`;
 
@@ -627,10 +568,6 @@ export class ToolExecutor {
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
     }
-    // ── Memory file protection ─────────────────────────────────────────────────────────
-    if (this.isMemoryPath(path)) {
-      return 'Error: The memory file is write-protected. Use the save_memory() tool to add new memories instead.';
-    }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg) return protectedMsg;
     const content = String(args.content ?? '');
@@ -646,7 +583,7 @@ export class ToolExecutor {
     await this.app.vault.modify(file, existing + separator + content);
     await this.indexer.updateFile(file);
 
-    return `✅ Appended ${content.length} chars to "${path}"`;
+    return `Appended ${content.length} chars to "${path}"`;
   }
 
   private async toolEditNote(args: Record<string, unknown>): Promise<string> {
@@ -659,11 +596,6 @@ export class ToolExecutor {
     if (!path) return 'Error: Invalid or missing path';
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
-    }
-    // ── Memory file protection ─────────────────────────────────────────────────────────
-    if (this.isMemoryPath(path)) {
-      return 'Error: The memory file is write-protected and cannot be edited directly. ' +
-        'Use save_memory() to add new memories or delete_memory(id) to remove specific entries.';
     }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg) return protectedMsg;
@@ -717,7 +649,7 @@ export class ToolExecutor {
       this.pushUndo(path, existing, `edit ${path} (replace_block)`);
       await this.app.vault.modify(file, updated);
       await this.indexer.updateFile(file);
-      return `✅ Replaced block in "${path}" (${Math.abs(newText.length - oldText.length)} chars delta)`;
+      return `Replaced block in "${path}" (${Math.abs(newText.length - oldText.length)} chars delta)`;
     }
 
     if (mode === 'full_overwrite') {
@@ -740,7 +672,7 @@ export class ToolExecutor {
       this.pushUndo(path, existing, `edit ${path} (full_overwrite)`);
       await this.app.vault.modify(file, newContent);
       await this.indexer.updateFile(file);
-      return `✅ Overwrote "${path}" with ${newContent.length} chars`;
+      return `Overwrote "${path}" with ${newContent.length} chars`;
     }
 
     return `Error: Unknown edit mode "${mode}". Use "replace_block" or "full_overwrite".`;
@@ -758,11 +690,6 @@ export class ToolExecutor {
     if (!path) return 'Error: Invalid or missing path';
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
-    }
-    // ── Memory file protection ─────────────────────────────────────────────────────────
-    if (this.isMemoryPath(path)) {
-      return 'Error: The memory file is write-protected and cannot be overwritten. ' +
-        'Use save_memory() to add new memories instead.';
     }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg) return protectedMsg;
@@ -799,7 +726,7 @@ export class ToolExecutor {
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof TFile) await this.indexer.updateFile(file);
 
-    return `✅ Created "${path}" (${content.length} chars)`;
+    return `Created "${path}" (${content.length} chars)`;
   }
 
   private async toolOpenNote(args: Record<string, unknown>): Promise<string> {
@@ -828,7 +755,7 @@ export class ToolExecutor {
 
     const report = opened.map(p => `"${p}"`).join(', ');
     const missingReport = missing.length > 0 ? ` (not found: ${missing.map(p => `"${p}"`).join(', ')})` : '';
-    return `✅ Opened ${opened.length} note(s): ${report}${missingReport}`;
+    return `Opened ${opened.length} note(s): ${report}${missingReport}`;
   }
 
   private async toolMoveNote(args: Record<string, unknown>): Promise<string> {
@@ -874,7 +801,7 @@ export class ToolExecutor {
     if (newFile instanceof TFile) await this.indexer.updateFile(newFile);
     this.indexer.removeFile(source);
 
-    return `✅ Moved "${source}" → "${destination}"`;
+    return `Moved "${source}" → "${destination}"`;
   }
 
   private async toolRenameNote(args: Record<string, unknown>): Promise<string> {
@@ -924,7 +851,7 @@ export class ToolExecutor {
     if (newFile instanceof TFile) await this.indexer.updateFile(newFile);
     this.indexer.removeFile(path);
 
-    return `✅ Renamed "${path}" → "${newPath}"`;
+    return `Renamed "${path}" → "${newPath}"`;
   }
 
   private async toolCopyNote(args: Record<string, unknown>): Promise<string> {
@@ -957,7 +884,7 @@ export class ToolExecutor {
     const newFile = this.app.vault.getAbstractFileByPath(destination);
     if (newFile instanceof TFile) await this.indexer.updateFile(newFile);
 
-    return `✅ Copied "${source}" → "${destination}"`;
+    return `Copied "${source}" → "${destination}"`;
   }
 
   private async toolDeleteNote(args: Record<string, unknown>): Promise<string> {
@@ -967,11 +894,6 @@ export class ToolExecutor {
     const path = validateVaultPath(args.path);
     if (!path || !isPathAllowed(path, this.settings)) return `Error: Access denied or invalid path: ${path}`;
     if (args.confirm !== true) return 'Error: confirm must be set to true to delete a note.';
-    // ── Memory file protection ─────────────────────────────────────────────────────────
-    if (this.isMemoryPath(path)) {
-      return 'Error: The memory file cannot be deleted through this tool. ' +
-        'To clear all memories, ask the user to use the plugin\'s "Clear Memory" button in settings.';
-    }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg) return protectedMsg;
 
@@ -997,7 +919,7 @@ export class ToolExecutor {
     await this.app.fileManager.trashFile(file);
     this.indexer.removeFile(path);
 
-    return `✅ Deleted "${path}" (moved to system trash)`;
+    return `Deleted "${path}" (moved to system trash)`;
   }
 
   private async toolCreateFolder(args: Record<string, unknown>): Promise<string> {
@@ -1014,7 +936,7 @@ export class ToolExecutor {
     if (existing) return `Error: A file exists at that path: ${path}`;
 
     await this.app.vault.createFolder(path);
-    return `✅ Created folder "${path}"`;
+    return `Created folder "${path}"`;
   }
 
   // ── Memory tools ──────────────────────────────────────────────────────────
@@ -1035,11 +957,7 @@ export class ToolExecutor {
     const result = await this.memoryManager.add([fact]);
     switch (result.status) {
       case 'saved':
-        return `✅ Saved to memory (id: ${result.ids[0] ?? 'unknown'}): "${fact}"`;
-      case 'queued':
-        return '⚠️ The memory file is currently missing, so nothing was overwritten. ' +
-          'The fact was queued and will be added automatically when the file is back. ' +
-          'Tell the user the memory file needs to be restored.';
+        return `Saved to memory (id: ${result.ids[0] ?? 'unknown'}): "${fact}"`;
       case 'noop':
         return 'Error: fact must be a non-empty string.';
       default:
@@ -1063,7 +981,7 @@ export class ToolExecutor {
     }
 
     const result = await this.memoryManager.update(id, fact);
-    if (result.ok) return `✅ Updated memory entry ${id}: "${fact}"`;
+    if (result.ok) return `Updated memory entry ${id}: "${fact}"`;
     return this.memoryFailureMessage(result, id);
   }
 
@@ -1072,8 +990,6 @@ export class ToolExecutor {
     id: string
   ): string {
     switch (result.reason) {
-      case 'missing_file':
-        return 'Error: the memory file is currently missing. Nothing was changed. The user needs to restore it.';
       case 'not_found':
         return `Error: No memory entry found with id "${id}". ` +
           `Memory IDs are shown in your system context under "What You Know About This User". ` +
@@ -1097,7 +1013,7 @@ export class ToolExecutor {
     if (!id) return 'Error: id must be a non-empty string.';
 
     const result = await this.memoryManager.remove(id);
-    if (result.ok) return `✅ Deleted memory entry: ${id}`;
+    if (result.ok) return `Deleted memory entry: ${id}`;
     return this.memoryFailureMessage(result, id);
   }
 

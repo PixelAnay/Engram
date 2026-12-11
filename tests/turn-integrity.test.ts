@@ -34,7 +34,7 @@ describe('sanitizeForApi', () => {
       { role: 'tool', tool_call_id: 'c1', name: 'read_note', content: 'result' },
       { role: 'assistant', content: 'answer' },
     ];
-    const out = sanitizeForApi(history, 'native');
+    const out = sanitizeForApi(history);
     expect(out).toHaveLength(4);
     expect(out[1].tool_calls).toHaveLength(1);
   });
@@ -46,7 +46,7 @@ describe('sanitizeForApi', () => {
       { role: 'user', content: 'next' },
       { role: 'tool', tool_call_id: 'ghost', name: 'x', content: 'orphan' },
     ];
-    const out = sanitizeForApi(history, 'native');
+    const out = sanitizeForApi(history);
     expect(out.map(m => m.role)).toEqual(['user', 'user']);
   });
 
@@ -55,21 +55,8 @@ describe('sanitizeForApi', () => {
       { role: 'assistant', content: 'x', tool_calls: [call('a'), call('b')] },
       { role: 'tool', tool_call_id: 'a', name: 'read_note', content: 'ok' },
     ];
-    const out = sanitizeForApi(history, 'native');
+    const out = sanitizeForApi(history);
     expect(out[0].tool_calls?.map(t => t.id)).toEqual(['a']);
-  });
-
-  it('prompt_injection mode: tool traffic becomes plain text', () => {
-    const history: ChatMessage[] = [
-      { role: 'assistant', content: '', tool_calls: [call('c1')] },
-      { role: 'tool', tool_call_id: 'c1', name: 'read_note', content: 'RESULT' },
-    ];
-    const out = sanitizeForApi(history, 'prompt_injection');
-    expect(out.map(m => m.role)).toEqual(['assistant', 'user']);
-    expect(out[0].tool_calls).toBeUndefined();
-    expect(out[0].content).toContain('<tool_call>');
-    expect(out[0].content).toContain('read_note');
-    expect(out[1].content).toBe('[Tool result: read_note]\nRESULT');
   });
 
   it('does not mutate its input', () => {
@@ -81,8 +68,8 @@ describe('sanitizeForApi', () => {
 });
 
 function fakeFactory(stream: (messages: ChatMessage[], options: any, onChunk: (c: any) => void) => Promise<any>) {
-  const factory = new ProviderFactory(makeSettings({ toolCallingMode: 'disabled' }));
-  (factory as any)._provider = { name: 'fake', supportsTools: true, stream, healthCheck: async () => ({}), listModels: async () => [] };
+  const factory = new ProviderFactory(makeSettings());
+  (factory as any)._provider = { name: 'fake', supportsTools: false, stream, healthCheck: async () => ({}), listModels: async () => [] };
   return factory;
 }
 
@@ -160,14 +147,14 @@ describe('runTurn', () => {
       toolCalls: [call('c1'), call('c2')], text: '', finishReason: 'tool_calls',
     }));
     // enable tools so the loop runs, and abort from inside the first tool
-    (factory as any).settings.toolCallingMode = 'native';
+    (factory as any)._provider.supportsTools = true;
     const tools = { execute: async () => { factory.abort(); return 'first result'; } } as any;
     const res = await collect(factory.runTurn([{ role: 'user', content: 'go' }], tools, () => {}));
     const toolMsgs = res.messages.filter(m => m.role === 'tool');
     expect(toolMsgs.map(m => m.tool_call_id)).toEqual(['c1', 'c2']);
     expect(toolMsgs[1].content).toMatch(/Cancelled/);
     // the stored history is valid for the next request
-    expect(sanitizeForApi(res.messages, 'native').filter(m => m.role === 'tool')).toHaveLength(2);
+    expect(sanitizeForApi(res.messages).filter(m => m.role === 'tool')).toHaveLength(2);
   });
 });
 

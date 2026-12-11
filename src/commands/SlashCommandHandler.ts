@@ -9,7 +9,6 @@ export interface SlashCommand {
   name: string;       // e.g. "memory"
   label: string;      // e.g. "/memory"
   desc: string;
-  icon: string;
   /** If true, command takes an argument after the command name */
   hasArg?: boolean;
 }
@@ -19,38 +18,32 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     name: 'memory',
     label: '/memory',
     desc: 'Pick facts from this conversation to save to memory (you review them first)',
-    icon: '🧠',
   },
   {
     name: 'forget',
     label: '/forget',
-    desc: 'Open memory file to review and delete entries',
-    icon: '🗑️',
+    desc: 'Open memory to review, edit and delete entries',
   },
   {
     name: 'persona',
     label: '/persona',
     desc: 'Switch active persona',
-    icon: '🎭',
     hasArg: true,
   },
   {
     name: 'export',
     label: '/export',
     desc: 'Export this conversation to a vault note',
-    icon: '📝',
   },
   {
     name: 'clear',
     label: '/clear',
     desc: 'Clear current chat session',
-    icon: '🧹',
   },
   {
     name: 'scope',
     label: '/scope',
     desc: 'Show current vault access scope',
-    icon: '📁',
   },
 ];
 
@@ -169,7 +162,6 @@ export class SlashCommandHandler {
       const item = this.dropdownEl!.createDiv('engram-slash-item');
       if (i === this.activeIndex) item.addClass('active');
 
-      item.createSpan('engram-slash-icon').textContent = cmd.icon;
       const text = item.createDiv('engram-slash-item-text');
       text.createSpan('engram-slash-item-name').textContent = cmd.label;
       text.createSpan('engram-slash-item-desc').textContent = cmd.desc;

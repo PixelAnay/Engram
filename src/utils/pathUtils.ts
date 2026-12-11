@@ -136,32 +136,6 @@ export function isPathAllowed(path: string, settings: EngramSettings): boolean {
   // 1. Block .obsidian internals
   if (isObsidianInternal(normalised)) return false;
 
-  // Memory path is ALWAYS allowed (M-24)
-  const memPath = settings.memoryPath ? normalisePath(settings.memoryPath) : '';
-  if (memPath && normalised.toLowerCase() === memPath.toLowerCase()) return true;
-
-  // 2. Block exclude patterns (globs)
-  const matchesGlob = (p: string, pattern: string) => {
-    const normalizedPat = pattern.replace(/\\/g, '/');
-    const escaped = normalizedPat
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\?/g, '.')
-      .replace(/\*\*/g, '<<<DOUBLESTAR>>>')
-      .replace(/\*/g, '[^/]*')
-      .replace(/<<<DOUBLESTAR>>>/g, '.*');
-    try {
-      // Match either the pattern exactly or any subpath under it (M-17, M-23)
-      const regex = new RegExp(`^(?:${escaped}|${escaped}/.*)$`, 'i');
-      return regex.test(p);
-    } catch {
-      return false;
-    }
-  };
-
-  if (settings.excludePatterns && settings.excludePatterns.some(pat => matchesGlob(normalised, pat))) {
-    return false;
-  }
-
   // Normalise scopeMode (to support older or incorrect 'allow' / 'block' settings)
   let mode = settings.scopeMode as string;
   if (mode === 'allow') mode = 'allowlist';
@@ -191,27 +165,19 @@ export function isPathAllowed(path: string, settings: EngramSettings): boolean {
 }
 
 /**
- * Paths that AI tools must never modify, move, rename, copy or delete:
- * the memory file, the chat history folder and everything inside it, and
- * every folder ABOVE either of them (moving or deleting a parent folder would
- * carry the protected content along). Case-insensitive, independent of
- * `memoryEnabled`.
+ * Paths that AI tools must never modify, move, rename, copy or delete.
+ * Currently only the vault root (it contains everything). The memory file and
+ * the chat history live in the plugin folder, outside the vault index, so the
+ * note tools cannot reach them at all.
  *
  * `mode` 'read' never protects anything (reads are governed by isPathAllowed
  * and the scope settings); 'write' (default) applies the protection.
  */
 export function isProtectedPath(
   path: string,
-  settings: EngramSettings,
+  _settings: EngramSettings,
   mode: 'read' | 'write' = 'write'
 ): boolean {
   if (mode === 'read') return false;
-  const p = normalisePath(path).toLowerCase();
-  if (!p) return true; // the vault root contains everything
-
-  const targets = [settings.memoryPath, settings.chatHistoryPath]
-    .map(t => (t ? normalisePath(t).toLowerCase() : ''))
-    .filter(Boolean);
-
-  return targets.some(t => p === t || p.startsWith(t + '/') || t.startsWith(p + '/'));
+  return !normalisePath(path);
 }

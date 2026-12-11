@@ -6,6 +6,7 @@
 import { ItemView, WorkspaceLeaf, Notice, setIcon, TFile } from 'obsidian';
 import type EngramPlugin from './main';
 import type { ChatMessage, StreamChunk, MessageContentPart } from './types';
+import { isPrivateHost } from './utils/hostUtils';
 import { SessionManager } from './chat/SessionManager';
 import { AttachmentHandler, type Attachment } from './chat/AttachmentHandler';
 import { MentionAutocomplete } from './chat/MentionAutocomplete';
@@ -16,6 +17,7 @@ import { estimateMessagesTokens } from './utils/tokenEstimator';
 import { showConfirmDialog } from './ui/ConfirmDialog';
 import { showMemoryReviewDialog } from './ui/MemoryReviewModal';
 import { findTurnUserIndex, lastAssistantIndexFrom } from './chat/turnHelpers';
+import { CONTEXT_WINDOW_TOKENS, MAX_RECENT_MESSAGES } from './constants';
 
 export const ENGRAM_VIEW_TYPE = 'engram-view';
 /** @deprecated Use ENGRAM_VIEW_TYPE */
@@ -44,6 +46,8 @@ export class ChatView extends ItemView {
   // ── DOM refs ──────────────────────────────────────────────────────────────
   private statusDot!: HTMLElement;
   private statusLabel!: HTMLElement;
+  /** Model name shown in the status line; kept so a notice can extend it. */
+  private connectedInfo = '';
   private messagesContainer!: HTMLElement;
   private inputArea!: HTMLTextAreaElement;
   private sendBtn!: HTMLButtonElement;
@@ -154,7 +158,6 @@ export class ChatView extends ItemView {
     const header = root.createDiv('engram-header');
 
     const titleRow = header.createDiv('engram-header-title-row');
-    titleRow.createSpan('engram-header-icon').textContent = '🧠';
     titleRow.createSpan('engram-header-title').textContent = 'Engram';
 
     // Provider + persona badges
@@ -191,7 +194,7 @@ export class ChatView extends ItemView {
     setIcon(refreshBtn, 'refresh-cw');
     refreshBtn.addEventListener('click', () => { void this.checkConnection(); });
 
-    const memoryBtn = headerActions.createEl('button', { cls: 'engram-icon-btn', title: 'Open memory file' });
+    const memoryBtn = headerActions.createEl('button', { cls: 'engram-icon-btn', title: 'Open memory' });
     setIcon(memoryBtn, 'book-open');
     memoryBtn.addEventListener('click', () => { void this.plugin.openMemoryFile(); });
 
@@ -328,7 +331,7 @@ export class ChatView extends ItemView {
       this.updatePermBadge();
     })(); });
 
-    this.tokenBudgetBar = new TokenBudgetBar(footer, this.plugin.settings.contextWindowTokens);
+    this.tokenBudgetBar = new TokenBudgetBar(footer, CONTEXT_WINDOW_TOKENS);
 
     // Drag & Drop support
     let dragCounter = 0;
@@ -375,6 +378,7 @@ export class ChatView extends ItemView {
     this.setStatus('connecting');
     try {
       const model = await this.plugin.providerFactory.healthCheck();
+      this.connectedInfo = model;
       this.setStatus('connected', model);
     } catch (e) {
       this.setStatus('error', (e as Error).message);
@@ -396,17 +400,17 @@ export class ChatView extends ItemView {
   }
 
   private updatePermBadge(): void {
-    const icons: Record<string, string> = {
-      read_only: '🔍 Read',
-      read_append: '✏️ Append',
-      full_edit: '⚠️ Full edit',
+    const labels: Record<string, string> = {
+      read_only: 'Read',
+      read_append: 'Append',
+      full_edit: 'Full edit',
     };
-    this.permBadge.textContent = icons[this.plugin.settings.editPermission] ?? '?';
+    this.permBadge.textContent = labels[this.plugin.settings.editPermission] ?? '?';
   }
 
   private updateProviderBadge(): void {
     const preset = this.plugin.settings;
-    const isLocal = ['local_llamacpp', 'local_ollama', 'local_lmstudio'].includes(preset.activeProviderId);
+    const isLocal = preset.activeProviderId === 'custom' && isPrivateHost(preset.providerBaseUrl);
     this.providerBadge.empty();
     const dot = this.providerBadge.createSpan('engram-provider-dot');
     dot.addClass(isLocal ? 'engram-provider-dot--local' : 'engram-provider-dot--cloud');
@@ -422,7 +426,6 @@ export class ChatView extends ItemView {
       p => p.id === this.plugin.settings.activePersonaId
     );
     this.personaBadge.empty();
-    this.personaBadge.createSpan().textContent = '🎭 ';
     this.personaBadge.createSpan('engram-persona-name').textContent = persona?.name ?? 'Default';
   }
 
@@ -430,7 +433,7 @@ export class ChatView extends ItemView {
     this.updateProviderBadge();
     this.updatePersonaBadge();
     this.updatePermBadge();
-    this.tokenBudgetBar?.setMax(this.plugin.settings.contextWindowTokens);
+    this.tokenBudgetBar?.setMax(CONTEXT_WINDOW_TOKENS);
     this.updateTokenBar();
     if (providerChanged) await this.checkConnection();
   }
@@ -605,6 +608,8 @@ export class ChatView extends ItemView {
           assistantDisplay.role = 'error';
           assistantDisplay.streaming = false;
           this.messageRenderer.finalizeStreamingBubble(assistantDisplay);
+        } else if (chunk.type === 'notice' && chunk.content) {
+          this.setStatus('connected', `${this.connectedInfo} \u00b7 ${chunk.content}`.trim());
         } else if (chunk.type === 'done') {
           assistantDisplay.streaming = false;
           this.messageRenderer.finalizeStreamingBubble(assistantDisplay);
@@ -650,15 +655,6 @@ export class ChatView extends ItemView {
       this.scrollToBottom();
     }
 
-    // Auto memory extraction (silent, non-blocking)
-    if (this.plugin.settings.memoryEnabled && this.plugin.settings.autoExtractMemory) {
-      void this.plugin.memoryExtractor.extractAndSave(
-        this.messages.slice(-6),
-        (count) => {
-          if (count > 0) this.showMemoryToast(count);
-        }
-      );
-    }
   }
 
   // ── Memory ─────────────────────────────────────────────────────────────────
@@ -668,7 +664,7 @@ export class ChatView extends ItemView {
       new Notice('Not enough conversation to extract from');
       return;
     }
-    new Notice('🧠 Looking for facts worth remembering…');
+    new Notice('Looking for facts worth remembering…');
 
     let candidates: string[];
     try {
@@ -689,11 +685,10 @@ export class ChatView extends ItemView {
     const result = await this.plugin.memoryManager.add(selected);
     if (result.status === 'saved') this.showMemoryToast(selected.length);
     else if (result.status === 'failed') new Notice(`Could not save to memory: ${result.message}`);
-    // 'queued' already shows its own notice from MemoryManager
   }
 
   private showMemoryToast(count: number): void {
-    this.memoryToast.textContent = `🧠 Saved ${count} fact${count > 1 ? 's' : ''} to memory`;
+    this.memoryToast.textContent = `Saved ${count} fact${count > 1 ? 's' : ''} to memory`;
     this.memoryToast.setCssStyles({ display: 'block' });
     window.setTimeout(() => { this.memoryToast.setCssStyles({ display: 'none' }); }, 3000);
   }
@@ -710,7 +705,7 @@ export class ChatView extends ItemView {
     const panel = overlay.createDiv({ cls: 'engram-modal' });
 
     const title = panel.createDiv({ cls: 'engram-modal-title' });
-    title.textContent = '💬 Switch Chat';
+    title.textContent = 'Switch Chat';
 
     const sub = panel.createDiv({ cls: 'engram-modal-subtitle' });
     sub.textContent = 'Select, rename, or delete conversation history.';
@@ -833,7 +828,7 @@ export class ChatView extends ItemView {
     const panel = overlay.createDiv({ cls: 'engram-modal' });
 
     const title = panel.createDiv({ cls: 'engram-modal-title' });
-    title.textContent = '🎭 Switch Persona';
+    title.textContent = 'Switch Persona';
 
     const sub = panel.createDiv({ cls: 'engram-modal-subtitle' });
     sub.textContent = 'Takes effect from the next message.';
@@ -858,7 +853,7 @@ export class ChatView extends ItemView {
           await this.plugin.saveSettings();
           this.updatePersonaBadge();
           overlay.remove();
-          new Notice(`🎭 Persona: ${persona.name}`);
+          new Notice(`Persona: ${persona.name}`);
         })();
       });
     }
@@ -893,7 +888,7 @@ export class ChatView extends ItemView {
     try {
       await this.app.vault.createFolder('Exports').catch(() => {});
       await this.app.vault.create(path, content);
-      new Notice(`📝 Exported to ${path}`);
+      new Notice(`Exported to ${path}`);
     } catch (e) {
       new Notice(`Export failed: ${(e as Error).message}`);
     }
@@ -904,10 +899,10 @@ export class ChatView extends ItemView {
   private showScopeInfo(): void {
     const { scopeMode, scopeFolders } = this.plugin.settings;
     const msg = scopeMode === 'all'
-      ? '📁 Scope: All vault folders'
+      ? 'Scope: All vault folders'
       : scopeMode === 'allowlist'
-        ? `📁 Allow-only: ${scopeFolders.join(', ') || 'none'}`
-        : `📁 Blocked: ${scopeFolders.join(', ') || 'none'}`;
+        ? `Allow-only: ${scopeFolders.join(', ') || 'none'}`
+        : `Blocked: ${scopeFolders.join(', ') || 'none'}`;
     new Notice(msg);
   }
 
@@ -924,7 +919,7 @@ export class ChatView extends ItemView {
     const panel = overlay.createDiv({ cls: 'engram-modal engram-undo-panel' });
 
     const title = panel.createDiv({ cls: 'engram-modal-title' });
-    title.textContent = '↩️ Undo History';
+    title.textContent = 'Undo History';
 
     const sub = panel.createDiv({ cls: 'engram-modal-subtitle' });
     sub.textContent = 'Click an entry to undo that operation.';
@@ -946,7 +941,7 @@ export class ChatView extends ItemView {
         overlay.remove();
         void (async () => {
           const path = await this.plugin.toolExecutor.undoAt(actualIdx);
-          new Notice(path ? `↩️ Undid: "${entry.description}"` : 'Could not undo');
+          new Notice(path ? `Undid: "${entry.description}"` : 'Could not undo');
         })();
       });
     });
@@ -1057,11 +1052,11 @@ export class ChatView extends ItemView {
     //   • system prompt (persona + memory + vault map) — captured after last build
     //   • recent chat messages (capped at maxRecentMessages, same as the API payload)
     // This gives an accurate picture of real context-window usage, not just history size.
-    const maxRecent = this.plugin.settings.maxRecentMessages ?? 20;
+    const maxRecent = MAX_RECENT_MESSAGES;
     const recentMessages = this.messages.slice(-maxRecent);
     const chatTokens = estimateMessagesTokens(recentMessages);
     const used = chatTokens + this.lastSystemTokens;
-    this.tokenBudgetBar?.setMax(this.plugin.settings.contextWindowTokens);
+    this.tokenBudgetBar?.setMax(CONTEXT_WINDOW_TOKENS);
     this.tokenBudgetBar?.update(used);
   }
 

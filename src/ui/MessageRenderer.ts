@@ -64,14 +64,6 @@ function renderMarkdownCompat(
   }
 }
 
-const TOOL_ICONS: Record<string, string> = {
-  search_vault: '🔍', read_note: '📖', list_folder: '📁',
-  append_to_note: '✏️', edit_note: '✏️', create_note: '📄',
-  open_note: '🔗', move_note: '📦', rename_note: '✏️',
-  copy_note: '📋', delete_note: '🗑️', create_folder: '📁',
-  save_memory: '🧠', update_memory: '🧠', delete_memory: '🧠',
-};
-
 export class MessageRenderer {
   /** Map from DisplayMessage identity → rendered wrapper element */
   private renderedBubbles = new Map<DisplayMessage, HTMLElement>();
@@ -229,7 +221,7 @@ export class MessageRenderer {
       const autoAttachedContainer = bubble.createDiv({ cls: 'engram-auto-attached-container' });
 
       const header = autoAttachedContainer.createDiv({ cls: 'engram-auto-attached-header' });
-      header.textContent = `🧠 Auto-attached ${msg.autoAttachedNotes.length} note${msg.autoAttachedNotes.length > 1 ? 's' : ''}`;
+      header.textContent = `Auto-attached ${msg.autoAttachedNotes.length} note${msg.autoAttachedNotes.length > 1 ? 's' : ''}`;
 
       const list = autoAttachedContainer.createDiv({ cls: 'engram-auto-attached-list' });
 
@@ -297,14 +289,13 @@ export class MessageRenderer {
     container.empty();
     for (const ev of events) {
       const evEl = container.createDiv({ cls: `engram-tool-event engram-tool-${ev.type}` });
-      const icon = TOOL_ICONS[ev.name] ?? '🛠️';
       if (ev.type === 'start') {
-        evEl.textContent = `${icon} ${ev.name.replace(/_/g, ' ')}…`;
+        evEl.textContent = `${ev.name.replace(/_/g, ' ')}…`;
       } else {
         const summary = ev.result
           ? ev.result.length > 80 ? ev.result.slice(0, 80) + '…' : ev.result
           : 'done';
-        evEl.textContent = `${icon} ${ev.name.replace(/_/g, ' ')}: ${summary}`;
+        evEl.textContent = `${ev.name.replace(/_/g, ' ')}: ${summary}`;
       }
     }
   }

@@ -57,12 +57,12 @@ describe('addEntries', () => {
   it('appends the heading when the file has none', () => {
     const doc = 'Only my own text';
     const r = addEntries(doc, ['A fact'], '2025-02-01', fixedId);
-    expect(r.text.startsWith('Only my own text\n\n# 💾 Stored Memories\n\n- [2025-02-01|')).toBe(true);
+    expect(r.text.startsWith('Only my own text\n\n# Stored Memories\n\n- [2025-02-01|')).toBe(true);
     expect(verifyOnlyTargetChanged(doc, r.text, { type: 'add', count: 1 })).toBe(true);
   });
 
   it('works on an empty file and on the template', () => {
-    expect(addEntries('', ['x y'], '2025-02-01', fixedId).text).toContain('# 💾 Stored Memories');
+    expect(addEntries('', ['x y'], '2025-02-01', fixedId).text).toContain('# Stored Memories');
     const r = addEntries(buildTemplate(), ['x y'], '2025-02-01', fixedId);
     expect(parseEntries(r.text)).toHaveLength(1);
   });

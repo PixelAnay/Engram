@@ -27598,7 +27598,7 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
           const ij = i * width + j;
           const center = buf[ij];
           let sum = 0;
-          let norm2 = 0;
+          let norm = 0;
           for (let k = 0; k < kernelSize; k++) {
             const y = i + k - halfSize;
             if (y < 0 || y >= height) {
@@ -27612,10 +27612,10 @@ fn fs_main(in : VertexOutput) -> @location(0) vec4<f32> {
               const neighbour = buf[y * width + x];
               const w = kernel[k * kernelSize + l] * rangeValues[Math.abs(neighbour - center)];
               sum += neighbour * w;
-              norm2 += w;
+              norm += w;
             }
           }
-          const pix = out[ij] = Math.round(sum / norm2);
+          const pix = out[ij] = Math.round(sum / norm);
           histogram[pix]++;
         }
       }
@@ -95162,10 +95162,21 @@ __export(main_exports, {
   default: () => EngramPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian18 = require("obsidian");
+var import_obsidian17 = require("obsidian");
 
 // src/ChatView.ts
 var import_obsidian5 = require("obsidian");
+
+// src/utils/hostUtils.ts
+function isPrivateHost(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch (e) {
+    return false;
+  }
+  return host === "localhost" || host.endsWith(".local") || host === "[::1]" || /^127\./.test(host) || /^10\./.test(host) || /^192\.168\./.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+}
 
 // src/chat/SessionManager.ts
 var SessionManager = class {
@@ -95335,7 +95346,7 @@ function showPdfPageRangeModal(fileName, totalPages, onConfirm, onCancel) {
   const overlay = createDiv({ cls: "engram-modal-overlay" });
   const modal = overlay.createDiv({ cls: "engram-modal" });
   const title = modal.createDiv({ cls: "engram-modal-title" });
-  title.textContent = `\u{1F4C4} PDF: ${fileName}`;
+  title.textContent = `PDF: ${fileName}`;
   const subtitle = modal.createDiv({ cls: "engram-modal-subtitle" });
   subtitle.textContent = `${totalPages} pages \u2014 select which pages to send`;
   const row = modal.createDiv({ cls: "engram-modal-row" });
@@ -95354,7 +95365,7 @@ function showPdfPageRangeModal(fileName, totalPages, onConfirm, onCancel) {
   toInput.max = String(totalPages);
   toInput.value = String(Math.min(totalPages, 14));
   const warning = modal.createDiv({ cls: "engram-modal-warning" });
-  warning.textContent = "\u26A0\uFE0F Each page is sent as an image. More pages = larger context. Recommend \u2264 14.";
+  warning.textContent = "Each page is sent as an image. More pages = larger context. Recommend \u2264 14.";
   const btns = modal.createDiv({ cls: "engram-modal-btns" });
   const cancelBtn = btns.createEl("button", { cls: "engram-modal-cancel" });
   cancelBtn.textContent = "Cancel";
@@ -95430,7 +95441,7 @@ var AttachmentHandler = class {
               console.error(`[Engram] Failed to render PDF page ${p}:`, e);
             }
           }
-          new import_obsidian.Notice(`\u2705 Loaded ${to - from + 1} pages from ${file.name}`);
+          new import_obsidian.Notice(`Loaded ${to - from + 1} pages from ${file.name}`);
           resolve();
         };
         showPdfPageRangeModal(
@@ -95698,23 +95709,6 @@ function renderMarkdownCompat(app, source, el, component) {
     void legacy.renderMarkdown(sanitized, el, "", component);
   }
 }
-var TOOL_ICONS = {
-  search_vault: "\u{1F50D}",
-  read_note: "\u{1F4D6}",
-  list_folder: "\u{1F4C1}",
-  append_to_note: "\u270F\uFE0F",
-  edit_note: "\u270F\uFE0F",
-  create_note: "\u{1F4C4}",
-  open_note: "\u{1F517}",
-  move_note: "\u{1F4E6}",
-  rename_note: "\u270F\uFE0F",
-  copy_note: "\u{1F4CB}",
-  delete_note: "\u{1F5D1}\uFE0F",
-  create_folder: "\u{1F4C1}",
-  save_memory: "\u{1F9E0}",
-  update_memory: "\u{1F9E0}",
-  delete_memory: "\u{1F9E0}"
-};
 var MessageRenderer = class {
   constructor(app, container, component, onCopyMessage, onEditMessage, onRegenerateMessage, onNoteClick, indexer) {
     this.app = app;
@@ -95842,7 +95836,7 @@ var MessageRenderer = class {
     if (msg.autoAttachedNotes && msg.autoAttachedNotes.length > 0) {
       const autoAttachedContainer = bubble.createDiv({ cls: "engram-auto-attached-container" });
       const header = autoAttachedContainer.createDiv({ cls: "engram-auto-attached-header" });
-      header.textContent = `\u{1F9E0} Auto-attached ${msg.autoAttachedNotes.length} note${msg.autoAttachedNotes.length > 1 ? "s" : ""}`;
+      header.textContent = `Auto-attached ${msg.autoAttachedNotes.length} note${msg.autoAttachedNotes.length > 1 ? "s" : ""}`;
       const list = autoAttachedContainer.createDiv({ cls: "engram-auto-attached-list" });
       for (const path of msg.autoAttachedNotes) {
         const fileChip = list.createDiv({ cls: "engram-auto-attached-chip" });
@@ -95893,16 +95887,14 @@ var MessageRenderer = class {
     return wrapper;
   }
   renderToolEvents(container, events) {
-    var _a2;
     container.empty();
     for (const ev of events) {
       const evEl = container.createDiv({ cls: `engram-tool-event engram-tool-${ev.type}` });
-      const icon = (_a2 = TOOL_ICONS[ev.name]) != null ? _a2 : "\u{1F6E0}\uFE0F";
       if (ev.type === "start") {
-        evEl.textContent = `${icon} ${ev.name.replace(/_/g, " ")}\u2026`;
+        evEl.textContent = `${ev.name.replace(/_/g, " ")}\u2026`;
       } else {
         const summary = ev.result ? ev.result.length > 80 ? ev.result.slice(0, 80) + "\u2026" : ev.result : "done";
-        evEl.textContent = `${icon} ${ev.name.replace(/_/g, " ")}: ${summary}`;
+        evEl.textContent = `${ev.name.replace(/_/g, " ")}: ${summary}`;
       }
     }
   }
@@ -96258,39 +96250,33 @@ var SLASH_COMMANDS = [
   {
     name: "memory",
     label: "/memory",
-    desc: "Pick facts from this conversation to save to memory (you review them first)",
-    icon: "\u{1F9E0}"
+    desc: "Pick facts from this conversation to save to memory (you review them first)"
   },
   {
     name: "forget",
     label: "/forget",
-    desc: "Open memory file to review and delete entries",
-    icon: "\u{1F5D1}\uFE0F"
+    desc: "Open memory to review, edit and delete entries"
   },
   {
     name: "persona",
     label: "/persona",
     desc: "Switch active persona",
-    icon: "\u{1F3AD}",
     hasArg: true
   },
   {
     name: "export",
     label: "/export",
-    desc: "Export this conversation to a vault note",
-    icon: "\u{1F4DD}"
+    desc: "Export this conversation to a vault note"
   },
   {
     name: "clear",
     label: "/clear",
-    desc: "Clear current chat session",
-    icon: "\u{1F9F9}"
+    desc: "Clear current chat session"
   },
   {
     name: "scope",
     label: "/scope",
-    desc: "Show current vault access scope",
-    icon: "\u{1F4C1}"
+    desc: "Show current vault access scope"
   }
 ];
 var SlashCommandHandler = class {
@@ -96376,7 +96362,6 @@ var SlashCommandHandler = class {
       const item = this.dropdownEl.createDiv("engram-slash-item");
       if (i === this.activeIndex)
         item.addClass("active");
-      item.createSpan("engram-slash-icon").textContent = cmd.icon;
       const text = item.createDiv("engram-slash-item-text");
       text.createSpan("engram-slash-item-name").textContent = cmd.label;
       text.createSpan("engram-slash-item-desc").textContent = cmd.desc;
@@ -96598,7 +96583,7 @@ function showPromptDialog(app, options) {
 var import_obsidian4 = require("obsidian");
 
 // src/memory/memoryFormat.ts
-var MEMORY_HEADING = "# \u{1F4BE} Stored Memories";
+var MEMORY_HEADING = "# Stored Memories";
 var MAX_FACT_LENGTH = 500;
 var ENTRY_RE = /^(\s*)-\s+\[(\d{4}-\d{2}-\d{2})\|([^\]]+)\]\s+(.+)$/;
 var HEADING_RE = /^#{1,6}\s+(?:💾\s*)?Stored Memories\s*$/;
@@ -96805,7 +96790,7 @@ var MemoryReviewModal = class extends import_obsidian4.Modal {
     this.result = null;
     this.items = candidates.map((text) => ({ text, checked: true }));
     this.onSubmit = onSubmit;
-    this.titleEl.setText("\u{1F9E0} Save to memory?");
+    this.titleEl.setText("Save to memory?");
   }
   onOpen() {
     const { contentEl } = this;
@@ -96867,6 +96852,12 @@ function lastAssistantIndexFrom(messages, from) {
   return -1;
 }
 
+// src/constants.ts
+var CONTEXT_WINDOW_TOKENS = 32768;
+var MAX_RECENT_MESSAGES = 20;
+var MAX_TOOL_CALL_DEPTH = 8;
+var MAX_OUTPUT_TOKENS = 4096;
+
 // src/ChatView.ts
 var ENGRAM_VIEW_TYPE = "engram-view";
 var ChatView = class extends import_obsidian5.ItemView {
@@ -96880,6 +96871,8 @@ var ChatView = class extends import_obsidian5.ItemView {
     /** Token estimate of the last-built system prompt (persona + memory + vault map).
      *  Used to show accurate context usage in the token budget bar. */
     this.lastSystemTokens = 0;
+    /** Model name shown in the status line; kept so a notice can extend it. */
+    this.connectedInfo = "";
     this.plugin = plugin;
   }
   getViewType() {
@@ -96970,7 +96963,6 @@ var ChatView = class extends import_obsidian5.ItemView {
     root.setCssStyles({ padding: "0" });
     const header = root.createDiv("engram-header");
     const titleRow = header.createDiv("engram-header-title-row");
-    titleRow.createSpan("engram-header-icon").textContent = "\u{1F9E0}";
     titleRow.createSpan("engram-header-title").textContent = "Engram";
     const badgeRow = header.createDiv("engram-header-badge-row");
     this.providerBadge = badgeRow.createSpan("engram-provider-badge");
@@ -97001,7 +96993,7 @@ var ChatView = class extends import_obsidian5.ItemView {
     refreshBtn.addEventListener("click", () => {
       void this.checkConnection();
     });
-    const memoryBtn = headerActions.createEl("button", { cls: "engram-icon-btn", title: "Open memory file" });
+    const memoryBtn = headerActions.createEl("button", { cls: "engram-icon-btn", title: "Open memory" });
     (0, import_obsidian5.setIcon)(memoryBtn, "book-open");
     memoryBtn.addEventListener("click", () => {
       void this.plugin.openMemoryFile();
@@ -97122,7 +97114,7 @@ var ChatView = class extends import_obsidian5.ItemView {
         this.updatePermBadge();
       })();
     });
-    this.tokenBudgetBar = new TokenBudgetBar(footer, this.plugin.settings.contextWindowTokens);
+    this.tokenBudgetBar = new TokenBudgetBar(footer, CONTEXT_WINDOW_TOKENS);
     let dragCounter = 0;
     root.addEventListener("dragenter", (e) => {
       e.preventDefault();
@@ -97163,6 +97155,7 @@ var ChatView = class extends import_obsidian5.ItemView {
     this.setStatus("connecting");
     try {
       const model = await this.plugin.providerFactory.healthCheck();
+      this.connectedInfo = model;
       this.setStatus("connected", model);
     } catch (e) {
       this.setStatus("error", e.message);
@@ -97183,16 +97176,16 @@ var ChatView = class extends import_obsidian5.ItemView {
   }
   updatePermBadge() {
     var _a2;
-    const icons = {
-      read_only: "\u{1F50D} Read",
-      read_append: "\u270F\uFE0F Append",
-      full_edit: "\u26A0\uFE0F Full edit"
+    const labels = {
+      read_only: "Read",
+      read_append: "Append",
+      full_edit: "Full edit"
     };
-    this.permBadge.textContent = (_a2 = icons[this.plugin.settings.editPermission]) != null ? _a2 : "?";
+    this.permBadge.textContent = (_a2 = labels[this.plugin.settings.editPermission]) != null ? _a2 : "?";
   }
   updateProviderBadge() {
     const preset = this.plugin.settings;
-    const isLocal = ["local_llamacpp", "local_ollama", "local_lmstudio"].includes(preset.activeProviderId);
+    const isLocal = preset.activeProviderId === "custom" && isPrivateHost(preset.providerBaseUrl);
     this.providerBadge.empty();
     const dot = this.providerBadge.createSpan("engram-provider-dot");
     dot.addClass(isLocal ? "engram-provider-dot--local" : "engram-provider-dot--cloud");
@@ -97206,7 +97199,6 @@ var ChatView = class extends import_obsidian5.ItemView {
       (p) => p.id === this.plugin.settings.activePersonaId
     );
     this.personaBadge.empty();
-    this.personaBadge.createSpan().textContent = "\u{1F3AD} ";
     this.personaBadge.createSpan("engram-persona-name").textContent = (_a2 = persona == null ? void 0 : persona.name) != null ? _a2 : "Default";
   }
   async onSettingsUpdate(providerChanged = true) {
@@ -97214,7 +97206,7 @@ var ChatView = class extends import_obsidian5.ItemView {
     this.updateProviderBadge();
     this.updatePersonaBadge();
     this.updatePermBadge();
-    (_a2 = this.tokenBudgetBar) == null ? void 0 : _a2.setMax(this.plugin.settings.contextWindowTokens);
+    (_a2 = this.tokenBudgetBar) == null ? void 0 : _a2.setMax(CONTEXT_WINDOW_TOKENS);
     this.updateTokenBar();
     if (providerChanged)
       await this.checkConnection();
@@ -97372,6 +97364,8 @@ var ChatView = class extends import_obsidian5.ItemView {
           assistantDisplay.role = "error";
           assistantDisplay.streaming = false;
           this.messageRenderer.finalizeStreamingBubble(assistantDisplay);
+        } else if (chunk.type === "notice" && chunk.content) {
+          this.setStatus("connected", `${this.connectedInfo} \xB7 ${chunk.content}`.trim());
         } else if (chunk.type === "done") {
           assistantDisplay.streaming = false;
           this.messageRenderer.finalizeStreamingBubble(assistantDisplay);
@@ -97409,15 +97403,6 @@ var ChatView = class extends import_obsidian5.ItemView {
       this.setStreaming(false);
       this.scrollToBottom();
     }
-    if (this.plugin.settings.memoryEnabled && this.plugin.settings.autoExtractMemory) {
-      void this.plugin.memoryExtractor.extractAndSave(
-        this.messages.slice(-6),
-        (count) => {
-          if (count > 0)
-            this.showMemoryToast(count);
-        }
-      );
-    }
   }
   // ── Memory ─────────────────────────────────────────────────────────────────
   async runMemoryExtraction() {
@@ -97425,7 +97410,7 @@ var ChatView = class extends import_obsidian5.ItemView {
       new import_obsidian5.Notice("Not enough conversation to extract from");
       return;
     }
-    new import_obsidian5.Notice("\u{1F9E0} Looking for facts worth remembering\u2026");
+    new import_obsidian5.Notice("Looking for facts worth remembering\u2026");
     let candidates;
     try {
       candidates = await this.plugin.memoryExtractor.extractCandidates(this.messages.slice(-10));
@@ -97447,7 +97432,7 @@ var ChatView = class extends import_obsidian5.ItemView {
       new import_obsidian5.Notice(`Could not save to memory: ${result.message}`);
   }
   showMemoryToast(count) {
-    this.memoryToast.textContent = `\u{1F9E0} Saved ${count} fact${count > 1 ? "s" : ""} to memory`;
+    this.memoryToast.textContent = `Saved ${count} fact${count > 1 ? "s" : ""} to memory`;
     this.memoryToast.setCssStyles({ display: "block" });
     window.setTimeout(() => {
       this.memoryToast.setCssStyles({ display: "none" });
@@ -97460,7 +97445,7 @@ var ChatView = class extends import_obsidian5.ItemView {
     const overlay = createDiv({ cls: "engram-modal-overlay engram-chat-overlay" });
     const panel = overlay.createDiv({ cls: "engram-modal" });
     const title = panel.createDiv({ cls: "engram-modal-title" });
-    title.textContent = "\u{1F4AC} Switch Chat";
+    title.textContent = "Switch Chat";
     const sub = panel.createDiv({ cls: "engram-modal-subtitle" });
     sub.textContent = "Select, rename, or delete conversation history.";
     const list = panel.createDiv({ cls: "engram-chat-list" });
@@ -97562,7 +97547,7 @@ var ChatView = class extends import_obsidian5.ItemView {
     const overlay = createDiv({ cls: "engram-modal-overlay engram-persona-overlay" });
     const panel = overlay.createDiv({ cls: "engram-modal" });
     const title = panel.createDiv({ cls: "engram-modal-title" });
-    title.textContent = "\u{1F3AD} Switch Persona";
+    title.textContent = "Switch Persona";
     const sub = panel.createDiv({ cls: "engram-modal-subtitle" });
     sub.textContent = "Takes effect from the next message.";
     const list = panel.createDiv({ cls: "engram-undo-list" });
@@ -97582,7 +97567,7 @@ var ChatView = class extends import_obsidian5.ItemView {
           await this.plugin.saveSettings();
           this.updatePersonaBadge();
           overlay.remove();
-          new import_obsidian5.Notice(`\u{1F3AD} Persona: ${persona.name}`);
+          new import_obsidian5.Notice(`Persona: ${persona.name}`);
         })();
       });
     }
@@ -97623,7 +97608,7 @@ var ChatView = class extends import_obsidian5.ItemView {
       await this.app.vault.createFolder("Exports").catch(() => {
       });
       await this.app.vault.create(path, content);
-      new import_obsidian5.Notice(`\u{1F4DD} Exported to ${path}`);
+      new import_obsidian5.Notice(`Exported to ${path}`);
     } catch (e) {
       new import_obsidian5.Notice(`Export failed: ${e.message}`);
     }
@@ -97631,7 +97616,7 @@ var ChatView = class extends import_obsidian5.ItemView {
   // ── Scope info ─────────────────────────────────────────────────────────────
   showScopeInfo() {
     const { scopeMode, scopeFolders } = this.plugin.settings;
-    const msg = scopeMode === "all" ? "\u{1F4C1} Scope: All vault folders" : scopeMode === "allowlist" ? `\u{1F4C1} Allow-only: ${scopeFolders.join(", ") || "none"}` : `\u{1F4C1} Blocked: ${scopeFolders.join(", ") || "none"}`;
+    const msg = scopeMode === "all" ? "Scope: All vault folders" : scopeMode === "allowlist" ? `Allow-only: ${scopeFolders.join(", ") || "none"}` : `Blocked: ${scopeFolders.join(", ") || "none"}`;
     new import_obsidian5.Notice(msg);
   }
   // ── Undo panel ────────────────────────────────────────────────────────────
@@ -97646,7 +97631,7 @@ var ChatView = class extends import_obsidian5.ItemView {
     const overlay = createDiv({ cls: "engram-modal-overlay engram-undo-panel-overlay" });
     const panel = overlay.createDiv({ cls: "engram-modal engram-undo-panel" });
     const title = panel.createDiv({ cls: "engram-modal-title" });
-    title.textContent = "\u21A9\uFE0F Undo History";
+    title.textContent = "Undo History";
     const sub = panel.createDiv({ cls: "engram-modal-subtitle" });
     sub.textContent = "Click an entry to undo that operation.";
     const list = panel.createDiv({ cls: "engram-undo-list" });
@@ -97662,7 +97647,7 @@ var ChatView = class extends import_obsidian5.ItemView {
         overlay.remove();
         void (async () => {
           const path = await this.plugin.toolExecutor.undoAt(actualIdx);
-          new import_obsidian5.Notice(path ? `\u21A9\uFE0F Undid: "${entry.description}"` : "Could not undo");
+          new import_obsidian5.Notice(path ? `Undid: "${entry.description}"` : "Could not undo");
         })();
       });
     });
@@ -97757,13 +97742,13 @@ var ChatView = class extends import_obsidian5.ItemView {
     this.contextStatusEl.textContent = "";
   }
   updateTokenBar() {
-    var _a2, _b, _c;
-    const maxRecent = (_a2 = this.plugin.settings.maxRecentMessages) != null ? _a2 : 20;
+    var _a2, _b;
+    const maxRecent = MAX_RECENT_MESSAGES;
     const recentMessages = this.messages.slice(-maxRecent);
     const chatTokens = estimateMessagesTokens(recentMessages);
     const used = chatTokens + this.lastSystemTokens;
-    (_b = this.tokenBudgetBar) == null ? void 0 : _b.setMax(this.plugin.settings.contextWindowTokens);
-    (_c = this.tokenBudgetBar) == null ? void 0 : _c.update(used);
+    (_a2 = this.tokenBudgetBar) == null ? void 0 : _a2.setMax(CONTEXT_WINDOW_TOKENS);
+    (_b = this.tokenBudgetBar) == null ? void 0 : _b.update(used);
   }
   setStreaming(streaming) {
     this.isStreaming = streaming;
@@ -97860,22 +97845,6 @@ function isPathAllowed(path, settings) {
     return false;
   if (isObsidianInternal(normalised))
     return false;
-  const memPath = settings.memoryPath ? normalisePath(settings.memoryPath) : "";
-  if (memPath && normalised.toLowerCase() === memPath.toLowerCase())
-    return true;
-  const matchesGlob = (p, pattern) => {
-    const normalizedPat = pattern.replace(/\\/g, "/");
-    const escaped = normalizedPat.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, ".").replace(/\*\*/g, "<<<DOUBLESTAR>>>").replace(/\*/g, "[^/]*").replace(/<<<DOUBLESTAR>>>/g, ".*");
-    try {
-      const regex = new RegExp(`^(?:${escaped}|${escaped}/.*)$`, "i");
-      return regex.test(p);
-    } catch (e) {
-      return false;
-    }
-  };
-  if (settings.excludePatterns && settings.excludePatterns.some((pat) => matchesGlob(normalised, pat))) {
-    return false;
-  }
   let mode = settings.scopeMode;
   if (mode === "allow")
     mode = "allowlist";
@@ -97902,24 +97871,15 @@ function isPathAllowed(path, settings) {
   }
   return true;
 }
-function isProtectedPath(path, settings, mode = "write") {
+function isProtectedPath(path, _settings, mode = "write") {
   if (mode === "read")
     return false;
-  const p = normalisePath(path).toLowerCase();
-  if (!p)
-    return true;
-  const targets = [settings.memoryPath, settings.chatHistoryPath].map((t) => t ? normalisePath(t).toLowerCase() : "").filter(Boolean);
-  return targets.some((t) => p === t || p.startsWith(t + "/") || t.startsWith(p + "/"));
+  return !normalisePath(path);
 }
 
 // src/indexer.ts
 var INDEX_VERSION = 2;
 var LRU_MAX = 100;
-function globToRegex(pattern) {
-  const normalized = pattern.replace(/\\/g, "/");
-  const escaped = normalized.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, ".").replace(/\*\*/g, "<<<DOUBLESTAR>>>").replace(/\*/g, "[^/]*").replace(/<<<DOUBLESTAR>>>/g, ".*");
-  return new RegExp(`^(?:${escaped}|${escaped}/.*)$`, "i");
-}
 var LRUCache = class {
   constructor(max) {
     this.max = max;
@@ -97956,14 +97916,12 @@ var VaultIndexer = class {
     this.settings = settings;
     this.index = { version: INDEX_VERSION, buildTime: 0, notes: {} };
     this.contentCache = new LRUCache(LRU_MAX);
-    this.excludeRegexes = [];
     this.ready = false;
     this._lastUpdated = Date.now();
     // ── Caches invalidated by settings/index changes ──────────────────────────
     this._excludedCount = null;
     this._vaultMapCache = null;
     this._vaultMapNoteCount = null;
-    this.rebuildExcludeRegexes();
   }
   // ── Public API ────────────────────────────────────────────────────────────
   get isReady() {
@@ -97992,7 +97950,6 @@ var VaultIndexer = class {
   /** Build the index on plugin startup */
   async build(savedData) {
     const saved = savedData;
-    this.rebuildExcludeRegexes();
     const files = this.app.vault.getMarkdownFiles();
     let needsRebuild = !saved || saved.version !== INDEX_VERSION;
     if (!needsRebuild && saved) {
@@ -98078,10 +98035,9 @@ var VaultIndexer = class {
   getSerializable() {
     return this.index;
   }
-  /** Update settings (e.g. exclusion patterns changed) */
+  /** Update settings (e.g. scope rules changed) */
   updateSettings(settings) {
     this.settings = settings;
-    this.rebuildExcludeRegexes();
     for (const path of Object.keys(this.index.notes)) {
       if (this.isExcluded(path)) {
         delete this.index.notes[path];
@@ -98266,16 +98222,7 @@ var VaultIndexer = class {
   }
   // ── Private Helpers ───────────────────────────────────────────────────────
   isExcluded(path) {
-    if (!isPathAllowed(path, this.settings))
-      return true;
-    if (this.excludeRegexes && this.excludeRegexes.length > 0) {
-      const normPath = path.replace(/\\/g, "/");
-      return this.excludeRegexes.some((rx) => rx.test(normPath));
-    }
-    return false;
-  }
-  rebuildExcludeRegexes() {
-    this.excludeRegexes = this.settings.excludePatterns.map(globToRegex);
+    return !isPathAllowed(path, this.settings);
   }
   /** Invalidate computed caches that depend on index state. */
   invalidateCaches() {
@@ -98896,33 +98843,6 @@ var TOOL_DEFINITIONS = [
     }
   }
 ];
-var TOOL_INJECTION_PROMPT = `
-You have access to the following vault tools. When you need to use a tool, output ONLY a JSON block wrapped in <tool_call> tags, then stop and wait for the result. Do not output anything else on the same line.
-
-Available tools:
-- search_vault(query, tags?, full_text?, limit?): Search notes by keyword/tag
-- read_note(path): Read full content of a note
-- list_folder(path): List notes in a folder
-- append_to_note(path, content): Append text to a note
-- edit_note(path, mode, old_text?, new_text?, new_content?, occurrence?): Edit a note (occurrence: 1-based index, -1 = all)
-- create_note(path, content, overwrite?): Create a new note
-- open_note(paths): Open one or more notes in editor tabs
-- move_note(source, destination): Move a note to a new path
-- rename_note(path, new_name): Rename a note (same folder)
-- copy_note(source, destination): Copy a note to a new path
-- delete_note(path, confirm): Delete a note permanently (confirm must be true)
-- create_folder(path): Create a new folder
-- save_memory(fact): Save a new fact to long-term memory
-- update_memory(id, fact): Change the text of one existing memory entry
-- delete_memory(id): Delete a memory entry by its ID
-
-Format:
-<tool_call>
-{"name": "tool_name", "arguments": {"arg": "value"}}
-</tool_call>
-
-\u26A0\uFE0F MEMORY FILE PROTECTION: Never use edit_note, create_note, append_to_note, or delete_note on the memory file path. Use save_memory(), update_memory() and delete_memory() ONLY for memory operations.
-`.trim();
 var ToolExecutor = class {
   constructor(app, indexer, settings, embeddingIndex) {
     this.app = app;
@@ -98939,27 +98859,14 @@ var ToolExecutor = class {
   setMemoryManager(mm) {
     this.memoryManager = mm;
   }
-  // ── Memory path guard ───────────────────────────────────────────────────────────────
-  /**
-   * Returns true if the given (already-validated) path resolves to the
-   * memory file. Direct writes to this path are forbidden via normal
-   * note tools; they must go through save_memory / delete_memory.
-   */
-  isMemoryPath(path) {
-    var _a2;
-    const memPath = ((_a2 = this.settings.memoryPath) != null ? _a2 : "").trim();
-    return memPath.length > 0 && path.trim().toLowerCase() === memPath.trim().toLowerCase();
-  }
+  // Protected paths
   /**
    * Error text if `path` is protected from modification (the memory file, the
    * chat history folder, or any folder containing them), otherwise null.
    */
   protectedError(path) {
-    if (this.isMemoryPath(path)) {
-      return "Error: The memory file is write-protected. Use save_memory(), update_memory() or delete_memory() instead.";
-    }
     if (isProtectedPath(path, this.settings)) {
-      return `Error: "${path}" is protected because it is, or contains, the memory file or the chat history. It cannot be changed, moved, copied or deleted with tools.`;
+      return `Error: "${path}" is protected. It cannot be changed, moved, copied or deleted with tools.`;
     }
     return null;
   }
@@ -99066,7 +98973,7 @@ var ToolExecutor = class {
   }
   // ── Tools ─────────────────────────────────────────────────────────────────
   async toolSearchVault(args) {
-    var _a2, _b;
+    var _a2;
     if (args.query !== void 0 && args.query !== null && typeof args.query !== "string") {
       return "Error: query must be a string.";
     }
@@ -99105,8 +99012,6 @@ var ToolExecutor = class {
           metaResults.push(r);
       }
     }
-    const memPath = ((_b = this.settings.memoryPath) != null ? _b : "").trim().toLowerCase();
-    metaResults = metaResults.filter((r) => r.path.toLowerCase() !== memPath);
     if (metaResults.length === 0)
       return "No notes found matching your search.";
     const sliced = metaResults.slice(0, limit);
@@ -99125,17 +99030,6 @@ ${lines.join("\n")}`;
       return "Error: Invalid or missing path";
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
-    }
-    if (this.isMemoryPath(path)) {
-      const content2 = await this.indexer.readNote(path);
-      if (content2 === null)
-        return `Error: Note not found or excluded: ${path}`;
-      return `Note: Memory is already loaded in your system context \u2014 refer to the "What You Know About This User" section above. To save a new memory use save_memory(fact). To delete one use delete_memory(id).
-However, if you recently called save_memory() or delete_memory() in this turn, here is the current live content of the memory file:
-
-Content of "${path}":
-
-${content2}`;
     }
     const content = await this.indexer.readNote(path);
     if (content === null)
@@ -99182,9 +99076,6 @@ ${lines.join("\n")}`;
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
     }
-    if (this.isMemoryPath(path)) {
-      return "Error: The memory file is write-protected. Use the save_memory() tool to add new memories instead.";
-    }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg)
       return protectedMsg;
@@ -99199,7 +99090,7 @@ ${lines.join("\n")}`;
     const separator = existing.endsWith("\n") ? "\n" : "\n\n";
     await this.app.vault.modify(file, existing + separator + content);
     await this.indexer.updateFile(file);
-    return `\u2705 Appended ${content.length} chars to "${path}"`;
+    return `Appended ${content.length} chars to "${path}"`;
   }
   async toolEditNote(args) {
     var _a2, _b, _c, _d;
@@ -99211,9 +99102,6 @@ ${lines.join("\n")}`;
       return "Error: Invalid or missing path";
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
-    }
-    if (this.isMemoryPath(path)) {
-      return "Error: The memory file is write-protected and cannot be edited directly. Use save_memory() to add new memories or delete_memory(id) to remove specific entries.";
     }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg)
@@ -99262,7 +99150,7 @@ ${oldText}
       this.pushUndo(path, existing, `edit ${path} (replace_block)`);
       await this.app.vault.modify(file, updated);
       await this.indexer.updateFile(file);
-      return `\u2705 Replaced block in "${path}" (${Math.abs(newText.length - oldText.length)} chars delta)`;
+      return `Replaced block in "${path}" (${Math.abs(newText.length - oldText.length)} chars delta)`;
     }
     if (mode === "full_overwrite") {
       if (this.settings.editPermission !== "full_edit") {
@@ -99281,7 +99169,7 @@ ${oldText}
       this.pushUndo(path, existing, `edit ${path} (full_overwrite)`);
       await this.app.vault.modify(file, newContent);
       await this.indexer.updateFile(file);
-      return `\u2705 Overwrote "${path}" with ${newContent.length} chars`;
+      return `Overwrote "${path}" with ${newContent.length} chars`;
     }
     return `Error: Unknown edit mode "${mode}". Use "replace_block" or "full_overwrite".`;
   }
@@ -99298,9 +99186,6 @@ ${oldText}
       return "Error: Invalid or missing path";
     if (!isPathAllowed(path, this.settings)) {
       return `Error: Access denied. Path is not within allowed knowledge scope: ${path}`;
-    }
-    if (this.isMemoryPath(path)) {
-      return "Error: The memory file is write-protected and cannot be overwritten. Use save_memory() to add new memories instead.";
     }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg)
@@ -99332,7 +99217,7 @@ ${oldText}
     const file = this.app.vault.getAbstractFileByPath(path);
     if (file instanceof import_obsidian8.TFile)
       await this.indexer.updateFile(file);
-    return `\u2705 Created "${path}" (${content.length} chars)`;
+    return `Created "${path}" (${content.length} chars)`;
   }
   async toolOpenNote(args) {
     const rawPaths = Array.isArray(args.paths) ? args.paths.map(String) : [];
@@ -99361,7 +99246,7 @@ ${oldText}
     }
     const report = opened.map((p) => `"${p}"`).join(", ");
     const missingReport = missing.length > 0 ? ` (not found: ${missing.map((p) => `"${p}"`).join(", ")})` : "";
-    return `\u2705 Opened ${opened.length} note(s): ${report}${missingReport}`;
+    return `Opened ${opened.length} note(s): ${report}${missingReport}`;
   }
   async toolMoveNote(args) {
     var _a2;
@@ -99401,7 +99286,7 @@ ${oldText}
     if (newFile instanceof import_obsidian8.TFile)
       await this.indexer.updateFile(newFile);
     this.indexer.removeFile(source);
-    return `\u2705 Moved "${source}" \u2192 "${destination}"`;
+    return `Moved "${source}" \u2192 "${destination}"`;
   }
   async toolRenameNote(args) {
     var _a2, _b;
@@ -99442,7 +99327,7 @@ ${oldText}
     if (newFile instanceof import_obsidian8.TFile)
       await this.indexer.updateFile(newFile);
     this.indexer.removeFile(path);
-    return `\u2705 Renamed "${path}" \u2192 "${newPath}"`;
+    return `Renamed "${path}" \u2192 "${newPath}"`;
   }
   async toolCopyNote(args) {
     var _a2;
@@ -99471,7 +99356,7 @@ ${oldText}
     const newFile = this.app.vault.getAbstractFileByPath(destination);
     if (newFile instanceof import_obsidian8.TFile)
       await this.indexer.updateFile(newFile);
-    return `\u2705 Copied "${source}" \u2192 "${destination}"`;
+    return `Copied "${source}" \u2192 "${destination}"`;
   }
   async toolDeleteNote(args) {
     if (this.settings.editPermission !== "full_edit") {
@@ -99482,9 +99367,6 @@ ${oldText}
       return `Error: Access denied or invalid path: ${path}`;
     if (args.confirm !== true)
       return "Error: confirm must be set to true to delete a note.";
-    if (this.isMemoryPath(path)) {
-      return `Error: The memory file cannot be deleted through this tool. To clear all memories, ask the user to use the plugin's "Clear Memory" button in settings.`;
-    }
     const protectedMsg = this.protectedError(path);
     if (protectedMsg)
       return protectedMsg;
@@ -99506,7 +99388,7 @@ ${oldText}
     }
     await this.app.fileManager.trashFile(file);
     this.indexer.removeFile(path);
-    return `\u2705 Deleted "${path}" (moved to system trash)`;
+    return `Deleted "${path}" (moved to system trash)`;
   }
   async toolCreateFolder(args) {
     if (this.settings.editPermission !== "full_edit") {
@@ -99524,7 +99406,7 @@ ${oldText}
     if (existing)
       return `Error: A file exists at that path: ${path}`;
     await this.app.vault.createFolder(path);
-    return `\u2705 Created folder "${path}"`;
+    return `Created folder "${path}"`;
   }
   // ── Memory tools ──────────────────────────────────────────────────────────
   async toolSaveMemory(args) {
@@ -99544,9 +99426,7 @@ ${oldText}
     const result = await this.memoryManager.add([fact]);
     switch (result.status) {
       case "saved":
-        return `\u2705 Saved to memory (id: ${(_b = result.ids[0]) != null ? _b : "unknown"}): "${fact}"`;
-      case "queued":
-        return "\u26A0\uFE0F The memory file is currently missing, so nothing was overwritten. The fact was queued and will be added automatically when the file is back. Tell the user the memory file needs to be restored.";
+        return `Saved to memory (id: ${(_b = result.ids[0]) != null ? _b : "unknown"}): "${fact}"`;
       case "noop":
         return "Error: fact must be a non-empty string.";
       default:
@@ -99572,14 +99452,12 @@ ${oldText}
     }
     const result = await this.memoryManager.update(id, fact);
     if (result.ok)
-      return `\u2705 Updated memory entry ${id}: "${fact}"`;
+      return `Updated memory entry ${id}: "${fact}"`;
     return this.memoryFailureMessage(result, id);
   }
   memoryFailureMessage(result, id) {
     var _a2;
     switch (result.reason) {
-      case "missing_file":
-        return "Error: the memory file is currently missing. Nothing was changed. The user needs to restore it.";
       case "not_found":
         return `Error: No memory entry found with id "${id}". Memory IDs are shown in your system context under "What You Know About This User". Each line has the format: "- [DATE|ID] fact" \u2014 the ID is the part between | and ]. For example: "- [2025-06-14|mem_1719000000_abc1] fact text" \u2192 id is "mem_1719000000_abc1".`;
       case "invariant":
@@ -99601,7 +99479,7 @@ ${oldText}
       return "Error: id must be a non-empty string.";
     const result = await this.memoryManager.remove(id);
     if (result.ok)
-      return `\u2705 Deleted memory entry: ${id}`;
+      return `Deleted memory entry: ${id}`;
     return this.memoryFailureMessage(result, id);
   }
   // ── Helpers ───────────────────────────────────────────────────────────────
@@ -99643,7 +99521,7 @@ ${oldText}
 // src/context.ts
 var import_obsidian9 = require("obsidian");
 var ContextBuilder = class {
-  constructor(app, settings, indexer, memoryManager, embeddingIndex) {
+  constructor(app, settings, indexer, memoryManager) {
     // Cached vault map (invalidated when note count changes)
     this._cachedVaultMap = null;
     this._cachedNoteCount = -1;
@@ -99653,7 +99531,6 @@ var ContextBuilder = class {
     this.settings = settings;
     this.indexer = indexer;
     this.memoryManager = memoryManager;
-    this.embeddingIndex = embeddingIndex;
   }
   updateSettings(settings) {
     this.settings = settings;
@@ -99672,7 +99549,7 @@ var ContextBuilder = class {
       (p) => p.id === this.settings.activePersonaId
     )) != null ? _a2 : this.settings.personas[0];
     let systemContent = (_b = activePersona == null ? void 0 : activePersona.systemPrompt) != null ? _b : "You are a helpful AI assistant.";
-    const vaultAccessEnabled = this.settings.editPermission !== "read_only" || this.settings.autoInjectNotes > 0 || this.settings.toolCallingMode !== "disabled";
+    const vaultAccessEnabled = true;
     if (vaultAccessEnabled) {
       systemContent += `
 
@@ -99708,15 +99585,13 @@ This memory is already loaded \u2014 do NOT use search_vault or read_note to loo
 ${memory}
 [VAULT DATA END]`;
       }
-      if (this.settings.toolCallingMode !== "disabled")
-        systemContent += `
+      systemContent += `
 
 ## Memory Rules \u2014 READ CAREFULLY
 
 **Storage rules (STRICT):**
-- The file "${this.settings.memoryPath}" is the ONE AND ONLY place where personal facts about the user are stored.
+- Your memory is the ONE AND ONLY place where personal facts about the user are stored. It is not part of the vault.
 - NEVER save a memory to any other note, folder, or file \u2014 not even temporarily.
-- NEVER use edit_note, create_note, append_to_note, delete_note, move_note, rename_note, or any other file tool on the memory file path.
 - To save a new memory: call save_memory(fact). To change an existing entry: call update_memory(id, fact). To delete a specific entry: call delete_memory(id).
 - If a fact the user mentions replaces an older one (e.g. they moved house), use update_memory on the old entry instead of adding a contradicting one.
 - If the user asks you to "remember" something, always use save_memory(). Never write it elsewhere.
@@ -99729,10 +99604,8 @@ ${memory}
 
 **Lookup rules (EFFICIENT):**
 - Memory is reloaded fresh at the start of every message turn, so the block above is always up-to-date as of when this message was sent.
-- If you use read_note on the memory file, note that it is already injected above. Re-reading is usually unnecessary unless you just performed a save_memory() and need to verify the state.
 - If the user asks about their preferences, past facts, or anything personal, check the memory block above BEFORE calling any search tool.
-- Only call search_vault or read_note if the answer is genuinely not in the memory block above.
-- Do NOT call read_note on "${this.settings.memoryPath}" unless you specifically need content that may have changed since the start of this turn.`;
+- Only call search_vault or read_note if the answer is genuinely not in the memory block above.`;
     }
     if (vaultAccessEnabled && this.indexer.isReady) {
       const vaultMap = this.getVaultMap();
@@ -99743,61 +99616,16 @@ ${memory}
 ${vaultMap}`;
       }
     }
-    if (this.settings.autoInjectNotes > 0 && userMessage && this.indexer.isReady) {
-      onStatus == null ? void 0 : onStatus(`Finding relevant notes\u2026`);
-      let relevantPaths = [];
-      if (this.embeddingIndex && this.embeddingIndex.isReady) {
-        relevantPaths = await this.embeddingIndex.search(userMessage, this.settings.autoInjectNotes);
-      } else {
-        const results = await this.indexer.searchAsync(userMessage, this.settings.autoInjectNotes);
-        relevantPaths = results.map((r) => r.path);
-      }
-      if (relevantPaths.length > 0) {
-        onAttachedNotes == null ? void 0 : onAttachedNotes(relevantPaths);
-        onStatus == null ? void 0 : onStatus(`Loading ${relevantPaths.length} note(s)\u2026`);
-        let notesContent = "\n\n## Relevant Notes\n";
-        const systemTokens = estimateTokens(systemContent);
-        const totalBudget = this.settings.contextWindowTokens;
-        const remainingWindow = Math.floor(totalBudget * 0.7) - systemTokens;
-        let tokenBudget = Math.min(
-          Math.floor(totalBudget * 0.25),
-          remainingWindow
-        );
-        tokenBudget = Math.max(0, tokenBudget);
-        for (const path of relevantPaths) {
-          const file = this.app.vault.getAbstractFileByPath(path);
-          if (!(file instanceof import_obsidian9.TFile))
-            continue;
-          const content = await this.app.vault.read(file);
-          const noteText = `
-### ${path}
-[VAULT DATA START]
-${content}
-[VAULT DATA END]
-`;
-          const noteTokens = estimateTokens(noteText);
-          if (noteTokens > tokenBudget)
-            break;
-          notesContent += noteText;
-          tokenBudget -= noteTokens;
-        }
-        if (notesContent.length > 30) {
-          systemContent += notesContent;
-        }
-      }
-    }
     result.push({ role: "system", content: systemContent });
     return result;
   }
   /**
    * Prepend system message to a message array.
-   * Trims history to maxRecentMessages before the new user message.
+   * Trims history to the most recent messages before the new user message.
    */
   async prependSystemMessage(history, userMessage, onStatus, onAttachedNotes) {
-    var _a2;
     const systemMessages = await this.buildSystemMessage(userMessage, onStatus, onAttachedNotes);
-    const maxRecent = (_a2 = this.settings.maxRecentMessages) != null ? _a2 : 20;
-    const trimmed = this.getSafeTrimmedHistory(history, maxRecent);
+    const trimmed = this.getSafeTrimmedHistory(history, MAX_RECENT_MESSAGES);
     return [...systemMessages, ...trimmed];
   }
   getSafeTrimmedHistory(history, maxRecent) {
@@ -99837,7 +99665,7 @@ ${content}
     if (this._cachedVaultMap && this._cachedNoteCount === lastUpdate) {
       return this._cachedVaultMap;
     }
-    const { scopeMode, scopeFolders, excludePatterns } = this.settings;
+    const { scopeMode, scopeFolders } = this.settings;
     const allPaths = this.indexer.getAllPaths();
     const filtered = allPaths.filter((path) => {
       if (scopeMode === "allowlist" && scopeFolders.length > 0) {
@@ -99848,40 +99676,24 @@ ${content}
         if (scopeFolders.some((f) => path.startsWith(f)))
           return false;
       }
-      if (excludePatterns.some((p) => this.matchesGlob(path, p)))
-        return false;
       return true;
     });
-    const maxPaths = Math.max(20, Math.min(500, Math.floor(this.settings.contextWindowTokens * 0.1 / 10)));
+    const maxPaths = Math.max(20, Math.min(500, Math.floor(CONTEXT_WINDOW_TOKENS * 0.1 / 10)));
     this._cachedVaultMap = filtered.slice(0, maxPaths).join("\n") || "";
     this._cachedNoteCount = lastUpdate;
     return this._cachedVaultMap;
-  }
-  matchesGlob(path, pattern) {
-    const normalized = pattern.replace(/\\/g, "/");
-    const escaped = normalized.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\?/g, ".").replace(/\*\*/g, "<<<DOUBLESTAR>>>").replace(/\*/g, "[^/]*").replace(/<<<DOUBLESTAR>>>/g, ".*");
-    try {
-      const regex = new RegExp(`^(?:${escaped}|${escaped}/.*)$`, "i");
-      return regex.test(path.replace(/\\/g, "/"));
-    } catch (e) {
-      return false;
-    }
   }
 };
 
 // src/memory/MemoryManager.ts
 var import_obsidian10 = require("obsidian");
-var MAX_BACKUPS = 20;
-var BACKUP_PREFIX = "memory-";
 var MemoryManager = class {
-  constructor(app, memoryPath, dataStore, backupDir) {
+  /** @param filePath Path of the memory file relative to the vault root (inside the plugin folder). */
+  constructor(app, filePath) {
     this.writeQueue = Promise.resolve();
     this.ready = false;
-    this.warnedLoss = false;
     this.app = app;
-    this.memoryPath = memoryPath;
-    this.dataStore = dataStore;
-    this.backupDir = backupDir.replace(/\/+$/, "");
+    this.filePath = filePath;
     this.readyPromise = new Promise((resolve) => {
       this.resolveReady = resolve;
     });
@@ -99890,23 +99702,15 @@ var MemoryManager = class {
   get isReady() {
     return this.ready;
   }
-  /**
-   * Call once from workspace.onLayoutReady. Until then no memory write can run.
-   * Also flushes facts that were queued while the file was missing.
-   */
+  /** Call once from workspace.onLayoutReady. Until then no memory write can run. */
   markReady() {
     if (this.ready)
       return;
     this.ready = true;
     this.resolveReady();
-    void this.flushPending();
-  }
-  /** The configured path may change in settings. Never touches the file. */
-  updateConfig(memoryPath) {
-    this.memoryPath = memoryPath;
   }
   get path() {
-    return this.memoryPath;
+    return this.filePath;
   }
   enqueue(op) {
     const run = async () => {
@@ -99919,119 +99723,43 @@ var MemoryManager = class {
     return nextOp;
   }
   // ── Read ──────────────────────────────────────────────────────────────────
-  getFile() {
-    const f = this.app.vault.getAbstractFileByPath(this.memoryPath);
-    if (!f)
-      return null;
-    if (!(f instanceof import_obsidian10.TFile)) {
-      throw new Error(`The memory path "${this.memoryPath}" is a folder. Choose a different path in settings.`);
-    }
-    return f;
-  }
-  /** Load the full memory file content as a string ('' if the file is missing). */
+  /** The full memory file as text ('' if there is no file yet). */
   async load() {
-    let file;
+    const adapter = this.app.vault.adapter;
     try {
-      file = this.getFile();
+      if (!await adapter.exists(this.filePath))
+        return "";
+      return await adapter.read(this.filePath);
     } catch (e) {
-      console.warn("[Engram]", e.message);
+      console.warn("[Engram] Could not read the memory file:", e);
       return "";
     }
-    if (!file)
-      return "";
-    return this.app.vault.read(file);
   }
   /** Parse the memory file into entries. Read-only. */
   async parse() {
     const raw = await this.load();
     return { entries: parseEntries(raw).map((e) => ({ id: e.id, fact: e.fact, date: e.date })), raw };
   }
-  // ── State (data.json) ─────────────────────────────────────────────────────
-  async reconcileState(file) {
-    const existing = this.dataStore.get().memoryState;
-    if (existing && existing.path === this.memoryPath) {
-      if (file && !existing.everExisted) {
-        const next = { ...existing, everExisted: true };
-        await this.dataStore.update((d) => {
-          d.memoryState = next;
-        });
-        return next;
-      }
-      return existing;
-    }
-    let everExisted = !!file;
-    if (!everExisted) {
-      const bak = this.app.vault.getAbstractFileByPath(this.memoryPath + ".bak");
-      const bak2 = this.app.vault.getAbstractFileByPath(this.memoryPath.replace(/\.md$/, "") + ".md.bak");
-      everExisted = !!bak || !!bak2;
-    }
-    const count = file ? parseEntries(await this.app.vault.read(file)).length : 0;
-    const state = { path: this.memoryPath, everExisted, lastEntryCount: count };
-    await this.dataStore.update((d) => {
-      d.memoryState = state;
-    });
-    return state;
-  }
-  async saveState(patch) {
-    const current = this.dataStore.get().memoryState;
-    if (current && current.path === this.memoryPath && Object.keys(patch).every((k) => current[k] === patch[k])) {
-      return;
-    }
-    await this.dataStore.update((d) => {
-      var _a2;
-      const cur = (_a2 = d.memoryState) != null ? _a2 : { path: this.memoryPath, everExisted: false, lastEntryCount: 0 };
-      d.memoryState = { ...cur, path: this.memoryPath, ...patch };
-    });
-  }
-  /** Facts waiting for the memory file to reappear. */
-  get pendingFacts() {
-    const p = this.dataStore.get().pendingMemoryFacts;
-    return Array.isArray(p) ? [...p] : [];
-  }
-  async queuePending(facts) {
-    await this.dataStore.update((d) => {
-      const cur = Array.isArray(d.pendingMemoryFacts) ? d.pendingMemoryFacts : [];
-      d.pendingMemoryFacts = [...cur, ...facts];
-    });
-  }
   // ── Write operations ──────────────────────────────────────────────────────
-  /**
-   * Add facts as new entries. If the file is missing but existed before, the
-   * facts are queued instead and no file is created.
-   */
+  /** Add facts as new entries. Creates the file from the template if needed. */
   add(facts) {
     return this.enqueue(async () => {
+      var _a2, _b;
       try {
         const normalized = facts.map(normalizeFact).filter(Boolean);
         if (normalized.length === 0)
           return { status: "noop" };
-        return await this.addInternal(normalized);
+        const res = await this.applyEdit({ type: "add", count: normalized.length }, (current) => {
+          const r = addEntries(current, normalized, new Date().toISOString().slice(0, 10));
+          return { text: r.text, ids: r.added.map((a) => a.id), count: r.added.length };
+        });
+        if (!res.ok)
+          return { status: "failed", message: (_a2 = res.message) != null ? _a2 : res.reason };
+        return { status: "saved", ids: (_b = res.ids) != null ? _b : [] };
       } catch (e) {
         return { status: "failed", message: e.message };
       }
     });
-  }
-  async addInternal(normalized) {
-    var _a2, _b;
-    let file = this.getFile();
-    const state = await this.reconcileState(file);
-    if (!file) {
-      if (state.everExisted) {
-        await this.queuePending(normalized);
-        new import_obsidian10.Notice(
-          `\u{1F9E0} Engram: memory file "${this.memoryPath}" is missing. ${normalized.length} fact(s) were queued, nothing was overwritten. Run "Restore memory from backup" or recreate the file.`
-        );
-        return { status: "queued" };
-      }
-      file = await this.createFromTemplate();
-    }
-    const res = await this.applyToFile(file, { type: "add", count: normalized.length }, (current) => {
-      const r = addEntries(current, normalized, new Date().toISOString().slice(0, 10));
-      return { text: r.text, ids: r.added.map((a) => a.id), count: r.added.length };
-    });
-    if (!res.ok)
-      return { status: "failed", message: (_a2 = res.message) != null ? _a2 : res.reason };
-    return { status: "saved", ids: (_b = res.ids) != null ? _b : [] };
   }
   /** Replace the text of exactly one entry. */
   update(id, fact) {
@@ -100039,7 +99767,7 @@ var MemoryManager = class {
       const normalized = normalizeFact(fact);
       if (!id || !normalized)
         return { ok: false, reason: "invalid" };
-      return this.editExisting({ type: "update", id }, (text) => {
+      return this.applyEdit({ type: "update", id }, (text) => {
         const out = updateEntry(text, id, normalized);
         return out === null ? null : { text: out };
       });
@@ -100050,7 +99778,7 @@ var MemoryManager = class {
     return this.enqueue(async () => {
       if (!id)
         return { ok: false, reason: "invalid" };
-      return this.editExisting({ type: "remove", id }, (text) => {
+      return this.applyEdit({ type: "remove", id }, (text) => {
         const out = removeEntry(text, id);
         return out === null ? null : { text: out };
       });
@@ -100060,250 +99788,70 @@ var MemoryManager = class {
   async forget(entryId) {
     return (await this.remove(entryId)).ok;
   }
-  /** Remove every entry line. Headings, free text and frontmatter stay. */
+  /** Remove every entry line. Headings and free text stay. */
   clearAll() {
-    return this.enqueue(
-      async () => this.editExisting({ type: "clear" }, (text) => ({ text: removeAllEntries(text) }))
-    );
-  }
-  async editExisting(op, transform) {
-    try {
-      const file = this.getFile();
-      await this.reconcileState(file);
-      if (!file)
-        return { ok: false, reason: "missing_file" };
-      return await this.applyToFile(file, op, (current) => {
-        const r = transform(current);
-        return r === null ? null : { text: r.text };
-      });
-    } catch (e) {
-      return { ok: false, reason: "error", message: e.message };
-    }
+    return this.enqueue(async () => {
+      if (!await this.app.vault.adapter.exists(this.filePath))
+        return { ok: true };
+      return this.applyEdit({ type: "clear" }, (text) => ({ text: removeAllEntries(text) }));
+    });
   }
   /**
-   * Backup, then apply `transform` to the latest on-disk text inside
-   * vault.process, verifying the invariant before accepting the result.
+   * Replace the whole file with text the user typed in the memory editor.
+   * This is an explicit user edit, so it is not subject to the line invariant.
    */
-  async applyToFile(file, op, transform) {
-    await this.backup(file);
-    let outcome = { ok: false, reason: "not_found" };
-    let finalText = null;
-    await this.app.vault.process(file, (current) => {
-      var _a2;
-      this.warnIfEntriesVanished(current);
-      const r = transform(current);
-      if (r === null) {
-        outcome = { ok: false, reason: "not_found" };
-        return current;
-      }
-      if (r.text === current) {
-        outcome = op.type === "add" ? { ok: false, reason: "invalid" } : { ok: true };
-        return current;
-      }
-      const checkOp = op.type === "add" ? { type: "add", count: (_a2 = r.count) != null ? _a2 : 0 } : op;
-      if (!verifyOnlyTargetChanged(current, r.text, checkOp)) {
-        console.error("[Engram] Memory edit rejected: it would have changed lines outside the target.");
-        new import_obsidian10.Notice("\u{1F9E0} Engram: a memory edit was blocked because it would have changed other content. Your file was not modified.");
-        outcome = { ok: false, reason: "invariant" };
-        return current;
-      }
-      outcome = { ok: true, ids: r.ids };
-      finalText = r.text;
-      return r.text;
-    });
-    if (finalText !== null) {
-      await this.saveState({ everExisted: true, lastEntryCount: parseEntries(finalText).length });
-    }
-    return outcome;
-  }
-  warnIfEntriesVanished(current) {
-    const state = this.dataStore.get().memoryState;
-    if (!state || this.warnedLoss)
-      return;
-    if (state.lastEntryCount >= 3 && parseEntries(current).length === 0) {
-      this.warnedLoss = true;
-      console.warn(`[Engram] Memory file has no entries but previously had ${state.lastEntryCount}.`);
-      new import_obsidian10.Notice(
-        `\u{1F9E0} Engram: your memory file now has no entries (it had ${state.lastEntryCount}). If this was not intended, use "Restore memory from backup".`
-      );
-    }
-  }
-  // ── Pending facts ─────────────────────────────────────────────────────────
-  /** Called from the vault 'create' event. Flushes queued facts if the memory file appeared. */
-  onVaultCreate(path) {
-    if (path.toLowerCase() === this.memoryPath.toLowerCase())
-      void this.flushPending();
-  }
-  /** Write queued facts into the memory file, if it exists now. */
-  flushPending() {
-    return this.enqueue(async () => {
-      const pending = this.pendingFacts;
-      if (pending.length === 0)
-        return;
-      try {
-        const file = this.getFile();
-        if (!file)
-          return;
-        await this.reconcileState(file);
-        const res = await this.applyToFile(file, { type: "add", count: pending.length }, (current) => {
-          const r = addEntries(current, pending, new Date().toISOString().slice(0, 10));
-          return { text: r.text, ids: r.added.map((a) => a.id), count: r.added.length };
-        });
-        if (res.ok) {
-          await this.dataStore.update((d) => {
-            d.pendingMemoryFacts = [];
-          });
-          new import_obsidian10.Notice(`\u{1F9E0} Engram: ${pending.length} queued memory fact(s) were added.`);
-        }
-      } catch (e) {
-        console.warn("[Engram] Could not flush queued memory facts:", e);
-      }
-    });
-  }
-  // ── File management ───────────────────────────────────────────────────────
-  async openInEditor() {
-    const file = await this.ensureFileForOpen();
-    if (!file)
-      return;
-    let leaf;
-    try {
-      leaf = this.app.workspace.getLeaf("tab");
-    } catch (e) {
-      leaf = this.app.workspace.getLeaf(true);
-    }
-    await leaf.openFile(file, { active: true });
-  }
-  async ensureFileForOpen() {
-    return this.enqueue(async () => {
-      const existing = this.getFile();
-      if (existing)
-        return existing;
-      const state = await this.reconcileState(null);
-      if (state.everExisted) {
-        new import_obsidian10.Notice(
-          `\u{1F9E0} Engram: memory file "${this.memoryPath}" is missing. It was not recreated. Use "Restore memory from backup" to recover it.`
-        );
-        return null;
-      }
-      return this.createFromTemplate();
-    });
-  }
-  async ensureParentFolder(filePath) {
-    const lastSlash = filePath.lastIndexOf("/");
-    if (lastSlash === -1)
-      return;
-    const folderPath = filePath.substring(0, lastSlash);
-    if (!folderPath)
-      return;
-    let currentPath = "";
-    for (const segment of folderPath.split("/")) {
-      if (!segment)
-        continue;
-      currentPath = currentPath ? `${currentPath}/${segment}` : segment;
-      if (!this.app.vault.getAbstractFileByPath(currentPath)) {
-        try {
-          await this.app.vault.createFolder(currentPath);
-        } catch (e) {
-        }
-      }
-    }
-  }
-  /** Create the file from the template. Only used when it has never existed. */
-  async createFromTemplate() {
-    await this.ensureParentFolder(this.memoryPath);
-    const file = await this.app.vault.create(this.memoryPath, buildTemplate());
-    await this.saveState({ everExisted: true, lastEntryCount: 0 });
-    return file;
-  }
-  // ── Backups ───────────────────────────────────────────────────────────────
-  async backup(file) {
-    try {
-      const adapter = this.app.vault.adapter;
-      const content = await this.app.vault.read(file);
-      if (!content.trim())
-        return;
-      const existing = await this.listBackups();
-      if (existing.length > 0) {
-        const latest = await adapter.read(existing[0].path).catch(() => null);
-        if (latest === content)
-          return;
-      }
-      if (!await adapter.exists(this.backupDir))
-        await adapter.mkdir(this.backupDir);
-      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-      let name = `${BACKUP_PREFIX}${stamp}.md`;
-      let n = 1;
-      while (await adapter.exists(`${this.backupDir}/${name}`)) {
-        name = `${BACKUP_PREFIX}${stamp}-${n++}.md`;
-      }
-      await adapter.write(`${this.backupDir}/${name}`, content);
-      const all = await this.listBackups();
-      for (const old of all.slice(MAX_BACKUPS)) {
-        await adapter.remove(old.path);
-      }
-    } catch (err) {
-      console.warn("[Engram] Failed to create memory backup:", err);
-    }
-  }
-  /** Backups, newest first. */
-  async listBackups() {
-    const adapter = this.app.vault.adapter;
-    if (!await adapter.exists(this.backupDir))
-      return [];
-    const listing = await adapter.list(this.backupDir);
-    const infos = listing.files.map((p) => p.replace(/\\/g, "/")).filter((p) => {
-      const name = p.slice(p.lastIndexOf("/") + 1);
-      return name.startsWith(BACKUP_PREFIX) && name.endsWith(".md");
-    }).map((p) => {
-      const name = p.slice(p.lastIndexOf("/") + 1);
-      const m = /^memory-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z/.exec(name);
-      const ts = m ? Date.parse(`${m[1]}T${m[2]}:${m[3]}:${m[4]}.${m[5]}Z`) : 0;
-      return { name, path: p, timestamp: ts || 0 };
-    });
-    infos.sort((a, b) => b.timestamp - a.timestamp || b.name.localeCompare(a.name));
-    return infos;
-  }
-  /** Backups (newest first) with the number of memories each one holds. */
-  async describeBackups() {
-    const backups = await this.listBackups();
-    const out = [];
-    for (const b of backups) {
-      let entryCount = 0;
-      try {
-        entryCount = parseEntries(await this.app.vault.adapter.read(b.path)).length;
-      } catch (e) {
-      }
-      out.push({ ...b, entryCount });
-    }
-    return out;
-  }
-  /**
-   * Replace the memory file with a backup. This is an explicit user action, so
-   * it is not subject to the line-level invariant. The current content is
-   * backed up first. Creates the file if it is missing.
-   */
-  restoreBackup(backupPath) {
+  saveRaw(text) {
     return this.enqueue(async () => {
       try {
-        const content = await this.app.vault.adapter.read(backupPath);
-        const file = this.getFile();
-        if (file) {
-          await this.backup(file);
-          await this.app.vault.process(file, () => content);
-        } else {
-          await this.ensureParentFolder(this.memoryPath);
-          await this.app.vault.create(this.memoryPath, content);
-        }
-        await this.saveState({ everExisted: true, lastEntryCount: parseEntries(content).length });
+        await this.ensureFolder();
+        await this.app.vault.adapter.write(this.filePath, text);
         return { ok: true };
       } catch (e) {
         return { ok: false, reason: "error", message: e.message };
       }
-    }).then(async (res) => {
-      if (res.ok)
-        await this.flushPending();
-      return res;
     });
+  }
+  /** Text for the memory editor: the file, or the template when none exists yet. */
+  async loadForEditing() {
+    return await this.load() || buildTemplate();
+  }
+  /**
+   * Apply `transform` to the latest on-disk text and write the result,
+   * verifying the invariant first. A missing file starts from the template.
+   */
+  async applyEdit(op, transform) {
+    var _a2;
+    try {
+      const exists = await this.app.vault.adapter.exists(this.filePath);
+      if (!exists && op.type !== "add")
+        return { ok: false, reason: "not_found" };
+      const current = exists ? await this.app.vault.adapter.read(this.filePath) : buildTemplate();
+      const r = transform(current);
+      if (r === null)
+        return { ok: false, reason: "not_found" };
+      if (r.text === current)
+        return op.type === "add" ? { ok: false, reason: "invalid" } : { ok: true };
+      const checkOp = op.type === "add" ? { type: "add", count: (_a2 = r.count) != null ? _a2 : 0 } : op;
+      if (!verifyOnlyTargetChanged(current, r.text, checkOp)) {
+        console.error("[Engram] Memory edit rejected: it would have changed lines outside the target.");
+        new import_obsidian10.Notice("Engram: a memory edit was blocked because it would have changed other content. Your memory was not modified.");
+        return { ok: false, reason: "invariant" };
+      }
+      await this.ensureFolder();
+      await this.app.vault.adapter.write(this.filePath, r.text);
+      return { ok: true, ids: r.ids };
+    } catch (e) {
+      return { ok: false, reason: "error", message: e.message };
+    }
+  }
+  async ensureFolder() {
+    const idx = this.filePath.lastIndexOf("/");
+    if (idx <= 0)
+      return;
+    const folder = this.filePath.slice(0, idx);
+    const adapter = this.app.vault.adapter;
+    if (!await adapter.exists(folder))
+      await adapter.mkdir(folder);
   }
 };
 
@@ -100322,25 +99870,6 @@ var MemoryExtractor = class {
   constructor(providerFactory, memoryManager) {
     this.providerFactory = providerFactory;
     this.memoryManager = memoryManager;
-  }
-  /**
-   * Extract and save facts from the last few messages of a conversation.
-   * Runs silently — errors are swallowed so they never disrupt the chat.
-   * Returns the number of facts saved.
-   */
-  async extractAndSave(recentMessages, onSaved) {
-    try {
-      const facts = await this.extractCandidates(recentMessages);
-      if (facts.length === 0)
-        return 0;
-      const result = await this.memoryManager.add(facts);
-      if (result.status !== "saved")
-        return 0;
-      onSaved == null ? void 0 : onSaved(facts.length);
-      return facts.length;
-    } catch (e) {
-      return 0;
-    }
   }
   /**
    * Ask the model for new facts worth remembering. Returns candidates only;
@@ -100386,8 +99915,6 @@ Extract new, memorable facts from this recent conversation. DO NOT extract any f
       messages,
       {
         model: this.providerFactory.activeSettings.model || "",
-        temperature: 0.1,
-        // Low temperature for deterministic extraction
         maxTokens: 500
       },
       (chunk) => {
@@ -100444,21 +99971,8 @@ function hasText(content) {
     return p.type === "text" ? !!((_a2 = p.text) == null ? void 0 : _a2.trim()) : true;
   });
 }
-function callsAsText(calls) {
-  return calls.map((tc) => {
-    let args = {};
-    try {
-      args = JSON.parse(tc.function.arguments || "{}");
-    } catch (e) {
-    }
-    return `<tool_call>
-${JSON.stringify({ name: tc.function.name, arguments: args })}
-</tool_call>`;
-  }).join("\n");
-}
-function sanitizeForApi(messages, toolMode = "native") {
-  var _a2, _b, _c;
-  const native = toolMode === "native";
+function sanitizeForApi(messages) {
+  var _a2, _b;
   const out = [];
   const resultIdsAfter = (i) => {
     const ids = /* @__PURE__ */ new Set();
@@ -100481,35 +99995,22 @@ function sanitizeForApi(messages, toolMode = "native") {
   for (let i = 0; i < messages.length; i++) {
     const m = messages[i];
     if (m.role === "tool") {
-      if (native) {
-        if (m.tool_call_id && callIdsBefore(i).has(m.tool_call_id)) {
-          out.push({
-            role: "tool",
-            tool_call_id: m.tool_call_id,
-            ...m.name ? { name: m.name } : {},
-            content: typeof m.content === "string" ? m.content : ""
-          });
-        }
-      } else {
-        const text = typeof m.content === "string" ? m.content : "";
-        out.push({ role: "user", content: `[Tool result: ${(_a2 = m.name) != null ? _a2 : "tool"}]
-${text}` });
+      if (m.tool_call_id && callIdsBefore(i).has(m.tool_call_id)) {
+        out.push({
+          role: "tool",
+          tool_call_id: m.tool_call_id,
+          ...m.name ? { name: m.name } : {},
+          content: typeof m.content === "string" ? m.content : ""
+        });
       }
       continue;
     }
     if (m.role === "assistant") {
-      let calls = (_b = m.tool_calls) != null ? _b : [];
-      let content = m.content;
+      let calls = (_a2 = m.tool_calls) != null ? _a2 : [];
+      const content = m.content;
       if (calls.length > 0) {
-        if (native) {
-          const answered = resultIdsAfter(i);
-          calls = calls.filter((tc) => answered.has(tc.id));
-        } else {
-          const asText = callsAsText(calls);
-          const base = typeof content === "string" ? content : "";
-          content = [base, asText].filter(Boolean).join("\n");
-          calls = [];
-        }
+        const answered = resultIdsAfter(i);
+        calls = calls.filter((tc) => answered.has(tc.id));
       }
       if (!hasText(content) && calls.length === 0)
         continue;
@@ -100520,15 +100021,54 @@ ${text}` });
       });
       continue;
     }
-    out.push({ role: m.role, content: (_c = m.content) != null ? _c : "" });
+    out.push({ role: m.role, content: (_b = m.content) != null ? _b : "" });
   }
   return out;
 }
 
+// src/providers/modelList.ts
+var NON_CHAT_PATTERN = /(embed|whisper|tts|transcribe|dall-e|gpt-image|imagen|veo|sora|moderation|rerank|^babbage|^davinci|^text-search|^aqa$)/i;
+function isChatModel(id) {
+  return !NON_CHAT_PATTERN.test(id);
+}
+function bareModelId(id) {
+  return id.replace(/^models\//, "");
+}
+function normalizeModelIds(ids) {
+  const seen = /* @__PURE__ */ new Set();
+  for (const raw of ids) {
+    if (typeof raw !== "string")
+      continue;
+    const id = bareModelId(raw.trim());
+    if (id && isChatModel(id))
+      seen.add(id);
+  }
+  return [...seen].sort((a, b) => a.localeCompare(b, void 0, { sensitivity: "base", numeric: true }));
+}
+function describeHttpError(status, json) {
+  var _a2;
+  const body = json;
+  const msg = (typeof (body == null ? void 0 : body.error) === "string" ? body.error : (_a2 = body == null ? void 0 : body.error) == null ? void 0 : _a2.message) || (body == null ? void 0 : body.message) || "";
+  const hint = status === 401 || status === 403 ? " Check the API key." : status === 404 ? " Check the base URL." : "";
+  return `${msg || `HTTP ${status}`}${hint}`;
+}
+
+// src/providers/constants.ts
+var STREAMING_BLOCKED_NOTICE = "no streaming (server blocks it)";
+
 // src/providers/OpenAIProvider.ts
+function safeJson(res) {
+  try {
+    return res.json;
+  } catch (e) {
+    return null;
+  }
+}
 var OpenAIProvider = class {
   constructor(name, baseUrl, apiKey) {
     this.supportsTools = true;
+    /** Set once the browser has blocked streaming but a plain request got through. */
+    this.streamingBlocked = false;
     this.name = name;
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.apiKey = apiKey;
@@ -100563,30 +100103,33 @@ var OpenAIProvider = class {
   // ── List models ─────────────────────────────────────────────────────────────
   async listModels() {
     var _a2;
+    let res;
     try {
-      const res = await (0, import_obsidian11.requestUrl)({
+      res = await (0, import_obsidian11.requestUrl)({
         url: `${this.baseUrl}/models`,
         method: "GET",
         headers: this.headers(),
         throw: false
       });
-      if (res.status !== 200)
-        return [];
-      const data = res.json;
-      return ((_a2 = data == null ? void 0 : data.data) != null ? _a2 : []).map((m) => m.id);
     } catch (e) {
-      return [];
+      throw new Error(`Could not reach ${this.baseUrl}: ${e.message}`);
     }
+    if (res.status !== 200)
+      throw new Error(describeHttpError(res.status, safeJson(res)));
+    const data = (_a2 = safeJson(res)) == null ? void 0 : _a2.data;
+    if (!Array.isArray(data)) {
+      throw new Error(`${this.baseUrl}/models did not return a model list. Check the base URL.`);
+    }
+    return normalizeModelIds(data.map((m) => m == null ? void 0 : m.id));
   }
   // ── Stream ──────────────────────────────────────────────────────────────────
   async stream(messages, options, onChunk) {
     var _a2, _b, _c, _d, _e, _f;
-    const sanitizedMessages = sanitizeForApi(messages, options.toolCallingMode);
+    const sanitizedMessages = sanitizeForApi(messages);
     const body = {
       model: options.model,
       messages: sanitizedMessages,
-      stream: true,
-      temperature: options.temperature
+      stream: true
     };
     if (options.tools && options.tools.length > 0) {
       body.tools = options.tools;
@@ -100598,6 +100141,8 @@ var OpenAIProvider = class {
       else
         body.max_tokens = options.maxTokens;
     }
+    if (this.streamingBlocked)
+      return this.completeWithoutStreaming(body, options, onChunk);
     let response;
     try {
       response = await fetch(`${this.baseUrl}/chat/completions`, {
@@ -100614,9 +100159,7 @@ var OpenAIProvider = class {
         onChunk({ type: "done" });
         return { toolCalls: [], text: "", finishReason: "abort" };
       }
-      const msg = `Connection failed: ${e.message}`;
-      onChunk({ type: "error", error: msg });
-      return { toolCalls: [], text: "", finishReason: "error" };
+      return this.completeWithoutStreaming(body, options, onChunk);
     }
     if (!response.ok) {
       const text = await response.text();
@@ -100706,6 +100249,58 @@ var OpenAIProvider = class {
     }));
     return { toolCalls, text: assistantText, finishReason };
   }
+  // ── Non-streaming fallback ──────────────────────────────────────────────────
+  /**
+   * Same request through Obsidian's requestUrl, which ignores CORS. The whole
+   * reply arrives at once instead of token by token.
+   */
+  async completeWithoutStreaming(body, options, onChunk) {
+    var _a2, _b, _c, _d, _e, _f, _g;
+    let res;
+    try {
+      res = await (0, import_obsidian11.requestUrl)({
+        url: `${this.baseUrl}/chat/completions`,
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify({ ...body, stream: false }),
+        throw: false
+      });
+    } catch (e) {
+      onChunk({ type: "error", error: `Connection failed: ${e.message}` });
+      return { toolCalls: [], text: "", finishReason: "error" };
+    }
+    if ((_a2 = options.signal) == null ? void 0 : _a2.aborted) {
+      onChunk({ type: "done" });
+      return { toolCalls: [], text: "", finishReason: "abort" };
+    }
+    if (res.status < 200 || res.status >= 300) {
+      onChunk({ type: "error", error: `Provider error ${res.status}: ${((_b = res.text) != null ? _b : "").slice(0, 300)}` });
+      return { toolCalls: [], text: "", finishReason: "error" };
+    }
+    const json = safeJson(res);
+    const choice = (_c = json == null ? void 0 : json.choices) == null ? void 0 : _c[0];
+    if (!choice) {
+      onChunk({ type: "error", error: "The server returned a reply in an unexpected format." });
+      return { toolCalls: [], text: "", finishReason: "error" };
+    }
+    this.streamingBlocked = true;
+    onChunk({ type: "notice", content: STREAMING_BLOCKED_NOTICE });
+    const text = typeof ((_d = choice.message) == null ? void 0 : _d.content) === "string" ? choice.message.content : "";
+    if (text)
+      onChunk({ type: "token", content: text });
+    const toolCalls = ((_f = (_e = choice.message) == null ? void 0 : _e.tool_calls) != null ? _f : []).filter((tc) => {
+      var _a3;
+      return (_a3 = tc.function) == null ? void 0 : _a3.name;
+    }).map((tc) => {
+      var _a3;
+      return {
+        id: tc.id || `call_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        type: "function",
+        function: { name: tc.function.name, arguments: (_a3 = tc.function.arguments) != null ? _a3 : "" }
+      };
+    });
+    return { toolCalls, text, finishReason: (_g = choice.finish_reason) != null ? _g : "stop" };
+  }
   // ── Helpers ─────────────────────────────────────────────────────────────────
   headers() {
     const h = { "Content-Type": "application/json" };
@@ -100759,6 +100354,8 @@ var AnthropicProvider = class {
   constructor(baseUrl, apiKey) {
     this.name = "Anthropic";
     this.supportsTools = true;
+    /** Set once the browser has blocked streaming but a plain request got through. */
+    this.streamingBlocked = false;
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.apiKey = apiKey;
   }
@@ -100786,22 +100383,43 @@ var AnthropicProvider = class {
     }
   }
   async listModels() {
-    return [
-      "claude-fable-5",
-      "claude-mythos-5",
-      "claude-opus-4-8",
-      "claude-opus-4-5",
-      "claude-sonnet-4-5",
-      "claude-haiku-4-5",
-      "claude-3-5-sonnet-20241022",
-      "claude-3-5-haiku-20241022",
-      "claude-3-opus-20240229"
-    ];
+    const ids = [];
+    let afterId = "";
+    for (let page = 0; page < 5; page++) {
+      const query = `limit=1000${afterId ? `&after_id=${encodeURIComponent(afterId)}` : ""}`;
+      let res;
+      try {
+        res = await (0, import_obsidian12.requestUrl)({
+          url: `${this.baseUrl}/v1/models?${query}`,
+          method: "GET",
+          headers: this.headers(),
+          throw: false
+        });
+      } catch (e) {
+        throw new Error(`Could not reach ${this.baseUrl}: ${e.message}`);
+      }
+      let json = null;
+      try {
+        json = res.json;
+      } catch (e) {
+      }
+      if (res.status !== 200)
+        throw new Error(describeHttpError(res.status, json));
+      const body = json;
+      const data = body == null ? void 0 : body.data;
+      if (!body || !Array.isArray(data))
+        throw new Error("Anthropic did not return a model list.");
+      ids.push(...data.map((m) => m == null ? void 0 : m.id));
+      if (!body.has_more || !body.last_id)
+        break;
+      afterId = body.last_id;
+    }
+    return normalizeModelIds(ids);
   }
   // ── Stream ──────────────────────────────────────────────────────────────────
   async stream(messages, options, onChunk) {
     var _a2, _b, _c, _d, _e, _f, _g, _h;
-    messages = sanitizeForApi(messages, options.toolCallingMode);
+    messages = sanitizeForApi(messages);
     const systemMsg = messages.find((m) => m.role === "system");
     const system = systemMsg ? typeof systemMsg.content === "string" ? systemMsg.content : "" : "";
     const anthropicMessages = this.convertMessages(messages.filter((m) => m.role !== "system"));
@@ -100814,8 +100432,6 @@ var AnthropicProvider = class {
       model: options.model || "claude-sonnet-4-5",
       max_tokens: (_b = options.maxTokens) != null ? _b : DEFAULT_MAX_TOKENS,
       stream: true,
-      // Anthropic accepts 0..1 only (other providers allow up to 2)
-      temperature: Math.max(0, Math.min(1, options.temperature)),
       messages: anthropicMessages
     };
     if (system)
@@ -100824,6 +100440,8 @@ var AnthropicProvider = class {
       body.tools = tools;
       body.tool_choice = { type: "auto" };
     }
+    if (this.streamingBlocked)
+      return this.completeWithoutStreaming(body, options, onChunk);
     let response;
     try {
       response = await fetch(`${this.baseUrl}/v1/messages`, {
@@ -100840,9 +100458,7 @@ var AnthropicProvider = class {
         onChunk({ type: "done" });
         return { toolCalls: [], text: "", finishReason: "abort" };
       }
-      const msg = `Connection failed: ${e.message}`;
-      onChunk({ type: "error", error: msg });
-      return { toolCalls: [], text: "", finishReason: "error" };
+      return this.completeWithoutStreaming(body, options, onChunk);
     }
     if (!response.ok) {
       const text = await response.text();
@@ -100946,6 +100562,61 @@ var AnthropicProvider = class {
       finishReason = "tool_calls";
     return { toolCalls, text: assistantText, finishReason };
   }
+  // ── Non-streaming fallback ──────────────────────────────────────────────────
+  /**
+   * Same request through Obsidian's requestUrl, which ignores CORS. The whole
+   * reply arrives at once instead of token by token.
+   */
+  async completeWithoutStreaming(body, options, onChunk) {
+    var _a2, _b, _c;
+    let res;
+    try {
+      res = await (0, import_obsidian12.requestUrl)({
+        url: `${this.baseUrl}/v1/messages`,
+        method: "POST",
+        headers: this.headers(),
+        body: JSON.stringify({ ...body, stream: false }),
+        throw: false
+      });
+    } catch (e) {
+      onChunk({ type: "error", error: `Connection failed: ${e.message}` });
+      return { toolCalls: [], text: "", finishReason: "error" };
+    }
+    if ((_a2 = options.signal) == null ? void 0 : _a2.aborted) {
+      onChunk({ type: "done" });
+      return { toolCalls: [], text: "", finishReason: "abort" };
+    }
+    if (res.status < 200 || res.status >= 300) {
+      onChunk({ type: "error", error: `Anthropic error ${res.status}: ${((_b = res.text) != null ? _b : "").slice(0, 300)}` });
+      return { toolCalls: [], text: "", finishReason: "error" };
+    }
+    let json = null;
+    try {
+      json = res.json;
+    } catch (e) {
+    }
+    if (!json || !Array.isArray(json.content)) {
+      onChunk({ type: "error", error: "The server returned a reply in an unexpected format." });
+      return { toolCalls: [], text: "", finishReason: "error" };
+    }
+    this.streamingBlocked = true;
+    onChunk({ type: "notice", content: STREAMING_BLOCKED_NOTICE });
+    const text = json.content.filter((b) => b.type === "text").map((b) => {
+      var _a3;
+      return (_a3 = b.text) != null ? _a3 : "";
+    }).join("");
+    if (text)
+      onChunk({ type: "token", content: text });
+    const toolCalls = json.content.filter((b) => b.type === "tool_use" && b.name).map((b) => {
+      var _a3;
+      return {
+        id: b.id || `call_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+        type: "function",
+        function: { name: b.name, arguments: JSON.stringify((_a3 = b.input) != null ? _a3 : {}) }
+      };
+    });
+    return { toolCalls, text, finishReason: toolCalls.length > 0 ? "tool_calls" : (_c = json.stop_reason) != null ? _c : "end_turn" };
+  }
   // ── Message conversion ───────────────────────────────────────────────────────
   /**
    * Convert our internal ChatMessage[] to Anthropic's format.
@@ -101020,7 +100691,7 @@ var AnthropicProvider = class {
 };
 
 // src/settings.ts
-var import_obsidian15 = require("obsidian");
+var import_obsidian14 = require("obsidian");
 
 // src/utils/debounce.ts
 function createDebouncer(fn, ms) {
@@ -101049,180 +100720,68 @@ function createDebouncer(fn, ms) {
   };
 }
 
-// src/utils/commitField.ts
-function commitOnBlurOrEnter(input, commit) {
-  let committed = input.value.trim();
-  let busy = false;
-  const run = async () => {
-    if (busy)
-      return;
-    const value = input.value.trim();
-    if (value === committed)
-      return;
-    busy = true;
-    try {
-      await commit(value);
-    } finally {
-      committed = input.value.trim();
-      busy = false;
-    }
-  };
-  input.addEventListener("blur", () => {
-    void run();
-  });
-  input.addEventListener("keydown", (e) => {
-    var _a2;
-    if (e.key === "Enter") {
-      (_a2 = e.preventDefault) == null ? void 0 : _a2.call(e);
-      void run();
-    }
-  });
-}
-
-// src/memory/memoryPathChange.ts
+// src/ui/ModelSuggest.ts
 var import_obsidian13 = require("obsidian");
-async function changeMemoryPath(deps, rawNewPath) {
-  var _a2;
-  const { app, settings, dataStore } = deps;
-  const oldPath = settings.memoryPath;
-  const newPath = validateVaultPath(rawNewPath);
-  if (!newPath || !newPath.toLowerCase().endsWith(".md")) {
-    new import_obsidian13.Notice("Memory path must be a vault-relative path ending in .md (for example Intelligence/Memory.md).");
-    return { status: "invalid" };
-  }
-  if (newPath.toLowerCase() === normalisePath(oldPath).toLowerCase())
-    return { status: "unchanged" };
-  const chatFolder = normalisePath((_a2 = settings.chatHistoryPath) != null ? _a2 : "").toLowerCase();
-  if (chatFolder && (newPath.toLowerCase() === chatFolder || newPath.toLowerCase().startsWith(chatFolder + "/"))) {
-    new import_obsidian13.Notice("The memory file cannot be placed inside the chat history folder.");
-    return { status: "invalid" };
-  }
-  const target = app.vault.getAbstractFileByPath(newPath);
-  if (target instanceof import_obsidian13.TFolder) {
-    new import_obsidian13.Notice(`"${newPath}" is a folder. Choose a file path.`);
-    return { status: "invalid" };
-  }
-  const oldFile = app.vault.getAbstractFileByPath(oldPath);
-  const hasOld = oldFile instanceof import_obsidian13.TFile;
-  if (hasOld && !target) {
-    const ok = await deps.confirm({
-      title: "Move memory file?",
-      message: `Move your existing memory file from "${oldPath}" to "${newPath}"? All its content is kept.`,
-      confirmLabel: "Move",
-      cancelLabel: "Cancel"
+var ModelSuggest = class extends import_obsidian13.AbstractInputSuggest {
+  constructor(app, fieldEl, onPick) {
+    super(app, fieldEl);
+    this.fieldEl = fieldEl;
+    this.onPick = onPick;
+    this.models = [];
+    /** The value the field held when the list was opened: show everything, not just that match. */
+    this.committed = "";
+    this.limit = 0;
+    fieldEl.addEventListener("click", () => {
+      this.committed = fieldEl.value.trim();
+      fieldEl.dispatchEvent(new Event("input"));
     });
-    if (!ok)
-      return { status: "cancelled" };
-    await ensureParentFolders(app, newPath);
-    await app.fileManager.renameFile(oldFile, newPath);
-    settings.memoryPath = newPath;
-    await dataStore.update((d) => {
-      var _a3;
-      const prev = d.memoryState;
-      d.memoryState = { path: newPath, everExisted: true, lastEntryCount: (_a3 = prev == null ? void 0 : prev.lastEntryCount) != null ? _a3 : 0 };
+    fieldEl.addEventListener("focus", () => {
+      this.committed = fieldEl.value.trim();
     });
-    await deps.saveSettings();
-    new import_obsidian13.Notice(`Memory file moved to ${newPath}`);
-    return { status: "moved" };
   }
-  if (hasOld && target instanceof import_obsidian13.TFile) {
-    const ok = await deps.confirm({
-      title: "Use a different memory file?",
-      message: `A file already exists at "${newPath}". Engram will use it from now on. Your previous memory file at "${oldPath}" is left untouched.`,
-      confirmLabel: "Use that file",
-      cancelLabel: "Cancel"
+  setModels(models) {
+    this.models = models;
+  }
+  getSuggestions(query) {
+    const q = query.trim().toLowerCase();
+    if (!q || q === this.committed.toLowerCase())
+      return this.models;
+    const terms = q.split(/\s+/);
+    return this.models.filter((id) => {
+      const lower = id.toLowerCase();
+      return terms.every((t) => lower.includes(t));
     });
-    if (!ok)
-      return { status: "cancelled" };
   }
-  settings.memoryPath = newPath;
-  await deps.saveSettings();
-  return { status: "switched" };
-}
-async function ensureParentFolders(app, filePath) {
-  const idx = filePath.lastIndexOf("/");
-  if (idx === -1)
-    return;
-  let current = "";
-  for (const segment of filePath.slice(0, idx).split("/")) {
-    if (!segment)
-      continue;
-    current = current ? `${current}/${segment}` : segment;
-    if (!app.vault.getAbstractFileByPath(current)) {
-      try {
-        await app.vault.createFolder(current);
-      } catch (e) {
-      }
-    }
+  renderSuggestion(model, el) {
+    el.setText(model);
+    if (model === this.committed)
+      el.addClass("engram-model-suggest-current");
   }
-}
-
-// src/chat/chatPathChange.ts
-var import_obsidian14 = require("obsidian");
-async function changeChatHistoryPath(deps, rawNewPath) {
-  var _a2;
-  const { app, settings, store, service } = deps;
-  const oldPath = normalisePath(settings.chatHistoryPath);
-  const newPath = validateVaultPath(rawNewPath);
-  if (!newPath) {
-    new import_obsidian14.Notice("Chat history folder must be a vault-relative folder path (for example Intelligence/Chats).");
-    return { status: "invalid", moved: 0 };
+  selectSuggestion(model) {
+    this.setValue(model);
+    this.committed = model;
+    this.onPick(model);
+    this.close();
   }
-  if (newPath.toLowerCase() === oldPath.toLowerCase())
-    return { status: "unchanged", moved: 0 };
-  const target = app.vault.getAbstractFileByPath(newPath);
-  if (target instanceof import_obsidian14.TFile) {
-    new import_obsidian14.Notice(`"${newPath}" is a file. Choose a folder path.`);
-    return { status: "invalid", moved: 0 };
-  }
-  const memory = normalisePath((_a2 = settings.memoryPath) != null ? _a2 : "").toLowerCase();
-  if (memory && (memory === newPath.toLowerCase() || memory.startsWith(newPath.toLowerCase() + "/"))) {
-    new import_obsidian14.Notice("The chat history folder cannot contain the memory file.");
-    return { status: "invalid", moved: 0 };
-  }
-  await service.flushAll();
-  const oldFolder = app.vault.getAbstractFileByPath(oldPath);
-  const toMove = oldFolder instanceof import_obsidian14.TFolder ? oldFolder.children.filter((c) => c instanceof import_obsidian14.TFile && c.extension === "json").length : 0;
-  if (toMove > 0) {
-    const ok = await deps.confirm({
-      title: "Move chat history?",
-      message: `Move ${toMove} chat${toMove === 1 ? "" : "s"} from "${oldPath}" to "${newPath}"?`,
-      confirmLabel: "Move",
-      cancelLabel: "Cancel"
-    });
-    if (!ok)
-      return { status: "cancelled", moved: 0 };
-  }
-  store.setFolderPath(newPath);
-  settings.chatHistoryPath = newPath;
-  await store.initialize();
-  let moved = 0;
-  if (toMove > 0)
-    moved = await store.migrateFrom(oldPath);
-  await deps.saveSettings();
-  await service.syncFromVault();
-  new import_obsidian14.Notice(moved > 0 ? `Chat history moved to ${newPath} (${moved} chat${moved === 1 ? "" : "s"}).` : `Chat history folder is now ${newPath}.`);
-  return { status: "changed", moved };
-}
+};
 
 // src/settings.ts
 var PROVIDER_PRESETS = [
-  { id: "local_llamacpp", label: "Local \u2014 llama.cpp", type: "openai_compat", baseUrl: "http://localhost:8080", isLocal: true, defaultModel: "" },
-  { id: "local_ollama", label: "Local \u2014 Ollama", type: "openai_compat", baseUrl: "http://localhost:11434/v1", isLocal: true, defaultModel: "llama3" },
-  { id: "local_lmstudio", label: "Local \u2014 LM Studio", type: "openai_compat", baseUrl: "http://localhost:1234/v1", isLocal: true, defaultModel: "" },
-  { id: "openai", label: "OpenAI", type: "openai_compat", baseUrl: "https://api.openai.com/v1", isLocal: false, defaultModel: "gpt-4o-mini" },
-  { id: "anthropic", label: "Anthropic (Claude)", type: "anthropic", baseUrl: "https://api.anthropic.com", isLocal: false, defaultModel: "claude-3-5-sonnet-20241022" },
-  { id: "deepseek", label: "DeepSeek", type: "openai_compat", baseUrl: "https://api.deepseek.com", isLocal: false, defaultModel: "deepseek-chat" },
-  { id: "gemini", label: "Google Gemini", type: "openai_compat", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai/", isLocal: false, defaultModel: "gemini-1.5-flash" },
-  { id: "groq", label: "Groq", type: "openai_compat", baseUrl: "https://api.groq.com/openai/v1", isLocal: false, defaultModel: "llama-3.1-70b-versatile" },
-  { id: "mistral", label: "Mistral", type: "openai_compat", baseUrl: "https://api.mistral.ai/v1", isLocal: false, defaultModel: "mistral-large-latest" },
-  { id: "xai", label: "xAI (Grok)", type: "openai_compat", baseUrl: "https://api.x.ai/v1", isLocal: false, defaultModel: "grok-beta" },
-  { id: "openrouter", label: "OpenRouter \u2B50", type: "openai_compat", baseUrl: "https://openrouter.ai/api/v1", isLocal: false, defaultModel: "google/gemini-flash-1.5" },
-  { id: "custom", label: "Custom...", type: "openai_compat", baseUrl: "", isLocal: false, defaultModel: "" }
+  // llama.cpp, Ollama, LM Studio, Unsloth and similar servers all work the same way: an address, usually no key
+  { id: "custom", label: "Local AI server", type: "openai_compat", baseUrl: "", editableUrl: true },
+  { id: "openai", label: "OpenAI", type: "openai_compat", baseUrl: "https://api.openai.com/v1", keyUrl: "https://platform.openai.com/api-keys" },
+  { id: "anthropic", label: "Anthropic (Claude)", type: "anthropic", baseUrl: "https://api.anthropic.com", keyUrl: "https://console.anthropic.com/settings/keys" },
+  { id: "gemini", label: "Google Gemini", type: "openai_compat", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", keyUrl: "https://aistudio.google.com/app/apikey" },
+  { id: "openrouter", label: "OpenRouter", type: "openai_compat", baseUrl: "https://openrouter.ai/api/v1", keyUrl: "https://openrouter.ai/keys" },
+  { id: "deepseek", label: "DeepSeek", type: "openai_compat", baseUrl: "https://api.deepseek.com", keyUrl: "https://platform.deepseek.com/api_keys" },
+  { id: "mistral", label: "Mistral", type: "openai_compat", baseUrl: "https://api.mistral.ai/v1", keyUrl: "https://console.mistral.ai/api-keys" },
+  { id: "xai", label: "xAI (Grok)", type: "openai_compat", baseUrl: "https://api.x.ai/v1", keyUrl: "https://console.x.ai" },
+  // Any hosted API that is not listed above: the user supplies the address, format and key
+  { id: "custom_cloud", label: "Custom cloud API", type: "openai_compat", baseUrl: "", editableUrl: true }
 ];
 var DEFAULT_SETTINGS = {
   // Active provider
-  activeProviderId: "local_llamacpp",
+  activeProviderId: "custom",
   providerType: "openai_compat",
   providerBaseUrl: "http://localhost:8080",
   providerApiKey: "",
@@ -101230,7 +100789,8 @@ var DEFAULT_SETTINGS = {
   providerApiKeys: {},
   // stored in data.json — do not sync to public git repos
   model: "",
-  temperature: 0.7,
+  providerModels: {},
+  // last model chosen per provider
   // Persona
   activePersonaId: "default",
   personas: [
@@ -101261,22 +100821,12 @@ var DEFAULT_SETTINGS = {
     }
   ],
   // Memory
-  memoryPath: "Intelligence/Memory.md",
   memoryEnabled: true,
   maxMemoryTokens: 4e3,
-  autoExtractMemory: false,
   // Vault scope
   scopeMode: "all",
   scopeFolders: [],
   editPermission: "read_append",
-  excludePatterns: ["Private/**", "*.secret.md"],
-  // Context
-  contextWindowTokens: 32768,
-  maxRecentMessages: 20,
-  autoInjectNotes: 0,
-  toolCallingMode: "native",
-  maxToolCallDepth: 8,
-  maxOutputTokens: 4096,
   // Embeddings
   ollamaEmbedEndpoint: "http://localhost:11434",
   embeddingModel: "",
@@ -101287,19 +100837,17 @@ var DEFAULT_SETTINGS = {
   openaiEmbedApiKey: "",
   customEmbedUrl: "",
   customEmbedModel: "",
-  customEmbedApiKey: "",
-  // Edit safety
-  showDiffPreview: true,
-  diffPreviewThreshold: 200,
-  showAdvancedSettings: false,
-  // Chat history persistence
-  chatHistoryPath: "Intelligence/Chats"
+  customEmbedApiKey: ""
 };
-var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
+var EngramSettingTab = class extends import_obsidian14.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     /** Text inputs save 500 ms after the last keystroke instead of on every key. */
     this.debouncedSave = createDebouncer(() => this.plugin.saveSettings(), 500);
+    /** Model lists already loaded while the tab is open, keyed by provider configuration. */
+    this.modelCache = /* @__PURE__ */ new Map();
+    /** Increments per model-list request so a slow, outdated reply is ignored. */
+    this.modelRequest = 0;
     this.plugin = plugin;
   }
   /** Convenience: save + optional re-render trigger */
@@ -101313,124 +100861,232 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
   /** Persist any pending typed value when the settings tab is closed. */
   hide() {
     this.debouncedSave.flush();
+    this.modelCache.clear();
+    this.modelRequest++;
   }
   display() {
     const { containerEl } = this;
     containerEl.empty();
     containerEl.addClass("engram-settings");
-    new import_obsidian15.Setting(containerEl).setName("\u{1F9E0} Engram").setHeading();
-    new import_obsidian15.Setting(containerEl).setName("Advanced settings").setDesc("Reveal configuration for context size, token limits, semantic search, and diff previews").addToggle(
-      (toggle) => {
-        var _a2;
-        return toggle.setValue((_a2 = this.plugin.settings.showAdvancedSettings) != null ? _a2 : false).onChange(async (value) => {
-          this.plugin.settings.showAdvancedSettings = value;
-          await this.save();
-          applyVisibility();
-        });
-      }
-    );
-    new import_obsidian15.Setting(containerEl).setName("\u{1F916} AI Provider").setHeading();
-    const providerSetting = new import_obsidian15.Setting(containerEl).setName("Provider").setDesc("Select your AI provider or endpoint");
-    const customUrlSetting = new import_obsidian15.Setting(containerEl).setName("Base URL").setDesc("Full base URL for the custom provider endpoint (no trailing slash)");
-    const customTypeSetting = new import_obsidian15.Setting(containerEl).setName("API Format").setDesc("The API format / protocol expected by the custom provider");
-    const apiKeySetting = new import_obsidian15.Setting(containerEl).setName("API Key").setDesc("\u26A0\uFE0F Stored in data.json \u2014 do not sync to public git repos");
-    let customTypeDropdown = null;
-    customTypeSetting.addDropdown((drop) => {
-      customTypeDropdown = drop;
-      drop.addOption("openai_compat", "OpenAI-compatible");
-      drop.addOption("anthropic", "Anthropic (Claude)");
-      drop.setValue(this.plugin.settings.providerType).onChange(async (value) => {
-        this.plugin.settings.providerType = value;
-        await this.save();
-      });
-    });
-    let modelInputEl = null;
+    new import_obsidian14.Setting(containerEl).setName("Engram").setHeading();
+    new import_obsidian14.Setting(containerEl).setName("AI Provider").setHeading();
+    const s = this.plugin.settings;
+    const activePreset = () => PROVIDER_PRESETS.find((p) => p.id === this.plugin.settings.activeProviderId);
+    const rememberEndpoint = () => {
+      var _a2, _b;
+      const st = this.plugin.settings;
+      if (!((_a2 = activePreset()) == null ? void 0 : _a2.editableUrl))
+        return;
+      st.providerEndpoints = {
+        ...(_b = st.providerEndpoints) != null ? _b : {},
+        [st.activeProviderId]: { baseUrl: st.providerBaseUrl, type: st.providerType }
+      };
+    };
+    const providerSetting = new import_obsidian14.Setting(containerEl).setName("Provider");
+    const baseUrlSetting = new import_obsidian14.Setting(containerEl).setName("Base URL");
+    const apiFormatSetting = new import_obsidian14.Setting(containerEl).setName("API format").setDesc("The protocol the server speaks. Most use OpenAI-compatible; choose Anthropic only for Claude-style APIs.");
+    const apiKeySetting = new import_obsidian14.Setting(containerEl).setName("API key");
+    const modelSetting = new import_obsidian14.Setting(containerEl).setName("Model");
+    let baseUrlInput = null;
+    let apiFormatDrop = null;
+    let apiKeyInput = null;
+    let modelInput = null;
     providerSetting.addDropdown((drop) => {
       for (const p of PROVIDER_PRESETS)
         drop.addOption(p.id, p.label);
-      drop.setValue(this.plugin.settings.activeProviderId).onChange(async (value) => {
-        this.plugin.settings.activeProviderId = value;
-        const preset = PROVIDER_PRESETS.find((p) => p.id === value);
-        if (preset && value !== "custom") {
-          this.plugin.settings.providerType = preset.type;
-          this.plugin.settings.providerBaseUrl = preset.baseUrl;
-          if (preset.defaultModel !== void 0) {
-            this.plugin.settings.model = preset.defaultModel;
-            if (modelInputEl)
-              modelInputEl.value = preset.defaultModel;
-          }
-        } else if (value === "custom" && customTypeDropdown) {
-          customTypeDropdown.setValue(this.plugin.settings.providerType);
+      drop.setValue(s.activeProviderId).onChange(async (value) => {
+        var _a2, _b, _c, _d, _e;
+        const settings = this.plugin.settings;
+        rememberEndpoint();
+        settings.activeProviderId = value;
+        const preset = activePreset();
+        if (preset == null ? void 0 : preset.editableUrl) {
+          const saved = (_a2 = settings.providerEndpoints) == null ? void 0 : _a2[value];
+          settings.providerBaseUrl = (_b = saved == null ? void 0 : saved.baseUrl) != null ? _b : value === "custom" ? "http://localhost:8080" : "";
+          settings.providerType = (_c = saved == null ? void 0 : saved.type) != null ? _c : preset.type;
+        } else if (preset) {
+          settings.providerType = preset.type;
+          settings.providerBaseUrl = preset.baseUrl;
         }
-        if (apiKeyInputEl)
-          apiKeyInputEl.value = getProviderApiKey(this.plugin.settings);
+        settings.model = (_e = (_d = settings.providerModels) == null ? void 0 : _d[value]) != null ? _e : "";
+        baseUrlInput == null ? void 0 : baseUrlInput.setValue(settings.providerBaseUrl);
+        apiFormatDrop == null ? void 0 : apiFormatDrop.setValue(settings.providerType);
+        apiKeyInput == null ? void 0 : apiKeyInput.setValue(getProviderApiKey(settings));
+        modelInput == null ? void 0 : modelInput.setValue(settings.model);
         applyVisibility();
         await this.save();
+        void loadModels();
       });
     });
-    customUrlSetting.addText(
-      (text) => text.setPlaceholder("http://localhost:8080").setValue(this.plugin.settings.providerBaseUrl).onChange(async (value) => {
-        this.plugin.settings.providerBaseUrl = value.replace(/\/$/, "");
+    baseUrlSetting.addText((text) => {
+      baseUrlInput = text;
+      text.setValue(s.providerBaseUrl).onChange((value) => {
+        this.plugin.settings.providerBaseUrl = value.trim().replace(/\/+$/, "");
+        rememberEndpoint();
         this.saveDebounced();
-      })
-    );
-    let apiKeyInputEl = null;
+      });
+      text.inputEl.addEventListener("blur", () => {
+        void loadModels();
+      });
+    });
+    apiFormatSetting.addDropdown((drop) => {
+      apiFormatDrop = drop;
+      drop.addOption("openai_compat", "OpenAI-compatible").addOption("anthropic", "Anthropic").setValue(s.providerType).onChange(async (value) => {
+        this.plugin.settings.providerType = value;
+        rememberEndpoint();
+        await this.save();
+        void loadModels();
+      });
+    });
     apiKeySetting.addText((text) => {
-      apiKeyInputEl = text.inputEl;
-      text.setPlaceholder("sk-...").setValue(getProviderApiKey(this.plugin.settings)).onChange(async (value) => {
+      apiKeyInput = text;
+      text.inputEl.type = "password";
+      text.setPlaceholder("Paste your API key").setValue(getProviderApiKey(s)).onChange((value) => {
         setProviderApiKey(this.plugin.settings, value);
         this.saveDebounced();
       });
-      text.inputEl.type = "password";
+      text.inputEl.addEventListener("blur", () => {
+        void loadModels();
+      });
     });
-    const modelSetting = new import_obsidian15.Setting(containerEl).setName("Model").setDesc("Model identifier to request (leave blank to auto-detect from server)").addText((text) => {
-      modelInputEl = text.inputEl;
-      text.setPlaceholder("auto-detect").setValue(this.plugin.settings.model).onChange(async (value) => {
-        this.plugin.settings.model = value.trim();
+    const modelStatusEl = createDiv({ cls: "engram-model-status" });
+    let modelSuggest = null;
+    let refreshBtn = null;
+    const setModel = (model, immediate) => {
+      var _a2;
+      const settings = this.plugin.settings;
+      settings.model = model;
+      settings.providerModels = { ...(_a2 = settings.providerModels) != null ? _a2 : {}, [settings.activeProviderId]: model };
+      if (immediate)
+        void this.save();
+      else
         this.saveDebounced();
+      renderModelStatus();
+    };
+    modelSetting.addText((text) => {
+      modelInput = text;
+      text.setPlaceholder("Choose a model").setValue(s.model).onChange((value) => setModel(value.trim(), false));
+      text.inputEl.addClass("engram-model-input");
+      modelSuggest = new ModelSuggest(this.app, text.inputEl, (model) => setModel(model, true));
+    });
+    modelSetting.addExtraButton((btn) => {
+      refreshBtn = btn;
+      btn.setIcon("refresh-cw").setTooltip("Reload the model list").onClick(() => {
+        void loadModels(true);
       });
     });
-    const tempSetting = new import_obsidian15.Setting(containerEl).setName("Temperature").setDesc("Sampling temperature (0 = deterministic, 1 = creative, 2 = chaotic)").addText(
-      (text) => text.setPlaceholder("0.7").setValue(String(this.plugin.settings.temperature)).onChange(async (value) => {
-        const parsed = Number.parseFloat(value.trim());
-        if (!Number.isNaN(parsed)) {
-          this.plugin.settings.temperature = Math.max(0, Math.min(2, parsed));
-          this.saveDebounced();
-        }
-      })
-    );
-    const testSetting = new import_obsidian15.Setting(containerEl).setName("Connection test").setDesc("Verify that Engram can reach the configured provider");
-    let testResultEl = null;
-    testSetting.addButton((btn) => {
-      btn.setButtonText("Test connection").setCta().onClick(async () => {
-        btn.setButtonText("Testing\u2026").setDisabled(true);
-        if (testResultEl)
-          testResultEl.remove();
+    modelSetting.descEl.appendText("Click the field to pick one of the provider\u2019s models, or type a model ID.");
+    modelSetting.descEl.appendChild(modelStatusEl);
+    let loadedModels = null;
+    const setStatus = (kind, text) => {
+      modelStatusEl.className = `engram-model-status engram-model-status--${kind}`;
+      modelStatusEl.setText(text);
+    };
+    const renderModelStatus = () => {
+      if (!loadedModels)
+        return;
+      const count = loadedModels.length;
+      const model = this.plugin.settings.model;
+      const available = `${count} model${count === 1 ? "" : "s"} available.`;
+      if (count === 0) {
+        setStatus("warn", "Connected, but the server lists no chat models. Type a model ID.");
+      } else if (!model) {
+        setStatus("warn", `Connected. ${available} Choose one.`);
+      } else if (!loadedModels.includes(model)) {
+        setStatus("warn", `Connected. "${model}" is not in the provider\u2019s list; it only works if the ID is exact.`);
+      } else {
+        setStatus("ok", `Connected. ${available}`);
+      }
+    };
+    const loadModels = async (force = false) => {
+      var _a2;
+      const settings = this.plugin.settings;
+      const preset = activePreset();
+      const editable = (_a2 = preset == null ? void 0 : preset.editableUrl) != null ? _a2 : false;
+      const isLocal = settings.activeProviderId === "custom";
+      const token = ++this.modelRequest;
+      loadedModels = null;
+      modelSuggest == null ? void 0 : modelSuggest.setModels([]);
+      refreshBtn == null ? void 0 : refreshBtn.setDisabled(false);
+      refreshBtn == null ? void 0 : refreshBtn.extraSettingsEl.removeClass("is-loading");
+      if (editable && !settings.providerBaseUrl) {
+        setStatus("idle", "Enter the base URL to load the model list.");
+        return;
+      }
+      if (!isLocal && !getProviderApiKey(settings)) {
+        setStatus("idle", "Enter your API key to load the model list.");
+        return;
+      }
+      const cacheKey = JSON.stringify([
+        settings.activeProviderId,
+        settings.providerType,
+        settings.providerBaseUrl,
+        getProviderApiKey(settings)
+      ]);
+      let models = force ? void 0 : this.modelCache.get(cacheKey);
+      if (!models) {
+        setStatus("loading", "Loading models\u2026");
+        refreshBtn == null ? void 0 : refreshBtn.setDisabled(true);
+        refreshBtn == null ? void 0 : refreshBtn.extraSettingsEl.addClass("is-loading");
         try {
-          const result = await this.plugin.testConnection();
-          testResultEl = testSetting.settingEl.createEl("p", {
-            text: result != null ? result : "\u2705 Connection successful",
-            cls: "engram-test-result engram-test-ok"
-          });
-        } catch (err) {
-          testResultEl = testSetting.settingEl.createEl("p", {
-            text: `\u274C ${err instanceof Error ? err.message : "Connection failed"}`,
-            cls: "engram-test-result engram-test-err"
-          });
+          models = await this.plugin.listModels();
+        } catch (e) {
+          if (token !== this.modelRequest)
+            return;
+          setStatus("error", `Could not load models. ${e.message}`);
+          return;
         } finally {
-          btn.setButtonText("Test connection").setDisabled(false);
+          if (token === this.modelRequest) {
+            refreshBtn == null ? void 0 : refreshBtn.setDisabled(false);
+            refreshBtn == null ? void 0 : refreshBtn.extraSettingsEl.removeClass("is-loading");
+          }
         }
-      });
-    });
-    new import_obsidian15.Setting(containerEl).setName("\u{1F9E0} Persona").setHeading();
+        if (token !== this.modelRequest)
+          return;
+        this.modelCache.set(cacheKey, models);
+      }
+      loadedModels = models;
+      modelSuggest == null ? void 0 : modelSuggest.setModels(models);
+      if (!this.plugin.settings.model && models.length === 1) {
+        modelInput == null ? void 0 : modelInput.setValue(models[0]);
+        setModel(models[0], true);
+      }
+      renderModelStatus();
+    };
+    const renderProviderRows = () => {
+      var _a2, _b;
+      const settings = this.plugin.settings;
+      const preset = activePreset();
+      const isLocal = settings.activeProviderId === "custom";
+      const isCustomCloud = settings.activeProviderId === "custom_cloud";
+      providerSetting.setDesc(
+        isLocal ? "AI that runs on your own computer or network: Ollama, LM Studio, llama.cpp, Unsloth and similar." : isCustomCloud ? "Any hosted AI service that is not in this list. Enter its address and your API key." : "Cloud service. Needs an API key from your account."
+      );
+      baseUrlSetting.setDesc(
+        isCustomCloud ? "The service\u2019s API address, usually ending in /v1, for example https://api.example.com/v1." : "Where your local server listens. Usual addresses: Ollama http://localhost:11434/v1, LM Studio http://localhost:1234/v1, llama.cpp http://localhost:8080."
+      );
+      baseUrlInput == null ? void 0 : baseUrlInput.setPlaceholder(isCustomCloud ? "https://api.example.com/v1" : "http://localhost:8080");
+      apiKeySetting.descEl.empty();
+      apiKeySetting.descEl.appendText(
+        isLocal ? "Optional. Most local servers need none. If yours is protected, paste its key; any key is sent as given. " : isCustomCloud ? "Paste the key your service gave you; any key is sent as given. " : ""
+      );
+      apiKeySetting.descEl.appendText("Saved in this vault\u2019s plugin data; do not sync it to a public repository.");
+      if (preset == null ? void 0 : preset.keyUrl) {
+        apiKeySetting.descEl.appendText(" ");
+        apiKeySetting.descEl.createEl("a", { text: `Get a ${preset.label} key`, href: preset.keyUrl });
+      }
+      baseUrlSetting.settingEl.toggle((_a2 = preset == null ? void 0 : preset.editableUrl) != null ? _a2 : false);
+      apiFormatSetting.settingEl.toggle((_b = preset == null ? void 0 : preset.editableUrl) != null ? _b : false);
+    };
+    new import_obsidian14.Setting(containerEl).setName("Persona").setHeading();
     const getActivePersona = () => {
       var _a2;
       return (_a2 = this.plugin.settings.personas.find(
         (p) => p.id === this.plugin.settings.activePersonaId
       )) != null ? _a2 : this.plugin.settings.personas[0];
     };
-    const personaDropSetting = new import_obsidian15.Setting(containerEl).setName("Active persona").setDesc("Choose the personality and system prompt for Engram");
-    const promptSetting = new import_obsidian15.Setting(containerEl).setName("System prompt").setDesc("Edit the system prompt for the currently selected persona. Changes save automatically.");
+    const personaDropSetting = new import_obsidian14.Setting(containerEl).setName("Active persona").setDesc("Choose the personality and system prompt for Engram");
+    const promptSetting = new import_obsidian14.Setting(containerEl).setName("System prompt").setDesc("Edit the system prompt for the currently selected persona. Changes save automatically.");
     let promptTextArea = null;
     const refreshPromptArea = () => {
       const persona = getActivePersona();
@@ -101453,9 +101109,10 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
       personaDrop = drop;
       buildPersonaDropdown(drop);
     });
+    promptSetting.settingEl.addClass("engram-persona-setting");
     promptSetting.addTextArea((ta) => {
       promptTextArea = ta.inputEl;
-      ta.inputEl.rows = 6;
+      ta.inputEl.rows = 8;
       ta.inputEl.addClass("engram-persona-prompt");
       ta.setValue(getActivePersona().systemPrompt).onChange(async (value) => {
         const persona = getActivePersona();
@@ -101463,7 +101120,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         this.saveDebounced();
       });
     });
-    const personaBtnSetting = new import_obsidian15.Setting(containerEl);
+    const personaBtnSetting = new import_obsidian14.Setting(containerEl);
     personaBtnSetting.addButton(
       (btn) => btn.setButtonText("Save as new preset").onClick(async () => {
         var _a2;
@@ -101481,14 +101138,14 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         await this.save();
         if (personaDrop)
           buildPersonaDropdown(personaDrop);
-        new import_obsidian15.Notice(`Persona "${name.trim()}" saved.`);
+        new import_obsidian14.Notice(`Persona "${name.trim()}" saved.`);
       })
     );
     personaBtnSetting.addButton(
       (btn) => btn.setButtonText("Delete this preset").setWarning().onClick(async () => {
         const persona = getActivePersona();
         if (persona.id === "default") {
-          new import_obsidian15.Notice("Cannot delete the Default persona.");
+          new import_obsidian14.Notice("Cannot delete the Default persona.");
           return;
         }
         const confirmed = await showConfirmDialog(this.app, {
@@ -101510,41 +101167,19 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         refreshPromptArea();
       })
     );
-    new import_obsidian15.Setting(containerEl).setName("\u{1F4BE} Memory").setHeading();
-    new import_obsidian15.Setting(containerEl).setName("Enable memory system").setDesc("Engram maintains a persistent memory file summarising important facts about you").addToggle(
+    new import_obsidian14.Setting(containerEl).setName("Memory").setHeading();
+    new import_obsidian14.Setting(containerEl).setName("Enable memory system").setDesc("Engram keeps a memory of important facts about you. It is stored next to your chat history in the plugin folder, not in your vault.").addToggle(
       (toggle) => toggle.setValue(this.plugin.settings.memoryEnabled).onChange(async (value) => {
         this.plugin.settings.memoryEnabled = value;
         await this.save();
       })
     );
-    new import_obsidian15.Setting(containerEl).setName("Memory file path").setDesc("Vault-relative path to the memory markdown file. Press Enter or click away to apply; an existing file is moved, not recreated.").addText((text) => {
-      text.setPlaceholder("Intelligence/Memory.md").setValue(this.plugin.settings.memoryPath);
-      commitOnBlurOrEnter(text.inputEl, async (value) => {
-        this.debouncedSave.flush();
-        await changeMemoryPath(
-          {
-            app: this.app,
-            settings: this.plugin.settings,
-            dataStore: this.plugin.dataStore,
-            confirm: (opts) => showConfirmDialog(this.app, { ...opts, danger: false }),
-            saveSettings: () => this.plugin.saveSettings()
-          },
-          value
-        );
-        text.setValue(this.plugin.settings.memoryPath);
-      });
-    }).addButton(
-      (btn) => btn.setButtonText("Open").setTooltip("Open memory file in Obsidian").onClick(() => {
+    new import_obsidian14.Setting(containerEl).setName("Your memory").setDesc("View, edit or delete the facts Engram remembers.").addButton(
+      (btn) => btn.setButtonText("Open memory").onClick(() => {
         void this.plugin.openMemoryFile();
       })
     );
-    const memoryAutoExtractSetting = new import_obsidian15.Setting(containerEl).setName("Auto-extract memories").setDesc("After each reply, automatically save new facts (one extra model call per reply). Off by default; /memory lets you review facts before saving.").addToggle(
-      (toggle) => toggle.setValue(this.plugin.settings.autoExtractMemory).onChange(async (value) => {
-        this.plugin.settings.autoExtractMemory = value;
-        await this.save();
-      })
-    );
-    const memoryMaxTokensSetting = new import_obsidian15.Setting(containerEl).setName("Max memory tokens").setDesc("Maximum memory sent to the model per message. The memory file itself is never trimmed.").addText(
+    new import_obsidian14.Setting(containerEl).setName("Max memory tokens").setDesc("Maximum memory sent to the model per message. The memory file itself is never trimmed.").addText(
       (text) => text.setPlaceholder("4000").setValue(String(this.plugin.settings.maxMemoryTokens)).onChange(async (value) => {
         const parsed = Number.parseInt(value.trim(), 10);
         if (!Number.isNaN(parsed)) {
@@ -101553,17 +101188,13 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         }
       })
     );
-    const memoryClearSetting = new import_obsidian15.Setting(containerEl).setName("Clear all memory").setDesc("Remove every memory entry. Your own text in the file stays, and a backup is saved first.").addButton(
-      (btn) => btn.setButtonText("Restore from backup").onClick(() => {
-        void this.plugin.restoreMemoryFromBackup();
-      })
-    ).addButton(
+    new import_obsidian14.Setting(containerEl).setName("Clear all memory").setDesc("Remove every memory entry. Your own text in the memory stays. This cannot be undone.").addButton(
       (btn) => btn.setButtonText("Clear all memory").setWarning().onClick(() => {
         void this.plugin.clearAllMemory();
       })
     );
-    new import_obsidian15.Setting(containerEl).setName("\u{1F512} Vault Access").setHeading();
-    const scopeSetting = new import_obsidian15.Setting(containerEl).setName("Knowledge scope").setDesc("Which folders Engram is allowed to read");
+    new import_obsidian14.Setting(containerEl).setName("Vault Access").setHeading();
+    const scopeSetting = new import_obsidian14.Setting(containerEl).setName("Knowledge scope").setDesc("Which folders Engram is allowed to read");
     const folderSelectorContainer = containerEl.createDiv({ cls: "engram-folder-list-container" });
     const applyScopeVisibility = () => {
       const isAll = this.plugin.settings.scopeMode === "all";
@@ -101598,7 +101229,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
       searchInput.addEventListener("keypress", stopProp);
       searchInput.addEventListener("keyup", stopProp);
       const scrollBox = folderSelectorContainer.createDiv({ cls: "engram-folder-scrollbox" });
-      const folders = this.app.vault.getAllLoadedFiles().filter((f) => f instanceof import_obsidian15.TFolder).filter((f) => f.path !== "/" && f.path !== "");
+      const folders = this.app.vault.getAllLoadedFiles().filter((f) => f instanceof import_obsidian14.TFolder).filter((f) => f.path !== "/" && f.path !== "");
       folders.sort((a, b) => a.path.localeCompare(b.path));
       const renderList = (filterText = "") => {
         scrollBox.empty();
@@ -101631,7 +101262,6 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
           if (isInherited) {
             checkbox.disabled = true;
           }
-          itemEl.createSpan({ text: "\u{1F4C1} ", cls: "engram-folder-icon" });
           const nameEl = itemEl.createSpan({ text: name, cls: "engram-folder-name" });
           nameEl.title = path;
           if (isInherited) {
@@ -101671,94 +101301,18 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
     };
     renderFolderSelector();
     applyScopeVisibility();
-    new import_obsidian15.Setting(containerEl).setName("Edit permission level").setDesc("Controls what Engram is allowed to do in your vault").addDropdown(
-      (drop) => drop.addOption("read_only", "\u{1F50D} Read only \u2014 search & read notes").addOption("read_append", "\u270F\uFE0F Read + Append \u2014 only add text to the end of notes").addOption("full_edit", "\u26A0\uFE0F Full edit \u2014 create, edit, move, rename, delete").setValue(this.plugin.settings.editPermission).onChange(async (value) => {
+    new import_obsidian14.Setting(containerEl).setName("Edit permission level").setDesc("Controls what Engram is allowed to do in your vault").addDropdown(
+      (drop) => drop.addOption("read_only", "Read only \u2014 search & read notes").addOption("read_append", "Read + Append \u2014 only add text to the end of notes").addOption("full_edit", "Full edit \u2014 create, edit, move, rename, delete").setValue(this.plugin.settings.editPermission).onChange(async (value) => {
         this.plugin.settings.editPermission = value;
         await this.save();
       })
     );
-    const excludePatternsSetting = new import_obsidian15.Setting(containerEl).setName("Exclude patterns").setDesc("Glob patterns for notes/folders hidden from Engram (comma-separated)").addTextArea(
-      (text) => text.setPlaceholder("Private/**, Diary/**, *.secret.md").setValue(this.plugin.settings.excludePatterns.join(", ")).onChange(async (value) => {
-        this.plugin.settings.excludePatterns = value.split(",").map((p) => p.trim()).filter(Boolean);
-        this.saveDebounced();
-      })
-    );
-    const diffPreviewSetting = new import_obsidian15.Setting(containerEl).setName("Show diff preview before edits").setDesc("Display a change preview in chat before any vault modification is applied").addToggle(
-      (toggle) => toggle.setValue(this.plugin.settings.showDiffPreview).onChange(async (value) => {
-        this.plugin.settings.showDiffPreview = value;
-        applyVisibility();
-        await this.save();
-      })
-    );
-    const diffThresholdSetting = new import_obsidian15.Setting(containerEl).setName("Diff preview threshold (chars)").setDesc("Only show diff preview when the edit changes more than this many characters").addText(
-      (text) => text.setPlaceholder("200").setValue(String(this.plugin.settings.diffPreviewThreshold)).onChange(async (value) => {
-        const parsed = Number.parseInt(value.trim(), 10);
-        if (!Number.isNaN(parsed)) {
-          this.plugin.settings.diffPreviewThreshold = Math.max(0, parsed);
-          this.saveDebounced();
-        }
-      })
-    );
-    const contextHeaderSetting = new import_obsidian15.Setting(containerEl).setName("\u{1F4AC} Context & Performance").setHeading();
-    const contextWindowSetting = new import_obsidian15.Setting(containerEl).setName("Context window (tokens)").setDesc("Max tokens allocated to context. Match your model's native context size.").addText(
-      (text) => text.setPlaceholder("32768").setValue(String(this.plugin.settings.contextWindowTokens)).onChange(async (value) => {
-        const parsed = Number.parseInt(value.trim(), 10);
-        if (!Number.isNaN(parsed)) {
-          this.plugin.settings.contextWindowTokens = Math.max(512, parsed);
-          this.saveDebounced();
-        }
-      })
-    );
-    const maxRecentMessagesSetting = new import_obsidian15.Setting(containerEl).setName("Max recent messages in context").setDesc("How many of the most recent chat turns to include in each request").addText(
-      (text) => text.setPlaceholder("20").setValue(String(this.plugin.settings.maxRecentMessages)).onChange(async (value) => {
-        const parsed = Number.parseInt(value.trim(), 10);
-        if (!Number.isNaN(parsed)) {
-          this.plugin.settings.maxRecentMessages = Math.max(1, parsed);
-          this.saveDebounced();
-        }
-      })
-    );
-    const autoInjectNotesSetting = new import_obsidian15.Setting(containerEl).setName("Auto-inject notes count").setDesc("Top-ranked notes auto-injected into each message (0 recommended for cloud APIs)").addText(
-      (text) => text.setPlaceholder("0").setValue(String(this.plugin.settings.autoInjectNotes)).onChange(async (value) => {
-        const parsed = Number.parseInt(value.trim(), 10);
-        if (Number.isNaN(parsed))
-          return;
-        this.plugin.settings.autoInjectNotes = Math.max(0, parsed);
-        this.saveDebounced();
-      })
-    );
-    const toolCallingSetting = new import_obsidian15.Setting(containerEl).setName("Tool calling mode").setDesc(
-      "Native: OpenAI-style function calling (requires a compatible model). Prompt injection: works with any model. Disabled: no vault tools."
-    ).addDropdown(
-      (drop) => drop.addOption("native", "\u26A1 Native function calling").addOption("prompt_injection", "\u{1F4DD} Prompt injection (universal)").addOption("disabled", "\u{1F6AB} Disabled").setValue(this.plugin.settings.toolCallingMode).onChange(async (value) => {
-        this.plugin.settings.toolCallingMode = value;
-        await this.save();
-      })
-    );
-    const toolCallDepthSetting = new import_obsidian15.Setting(containerEl).setName("Max tool call depth").setDesc("Maximum consecutive tool calls per turn (prevents infinite loops)").addText(
-      (text) => text.setPlaceholder("8").setValue(String(this.plugin.settings.maxToolCallDepth)).onChange(async (value) => {
-        const parsed = Number.parseInt(value.trim(), 10);
-        if (!Number.isNaN(parsed)) {
-          this.plugin.settings.maxToolCallDepth = Math.max(1, parsed);
-          this.saveDebounced();
-        }
-      })
-    );
-    const maxOutputSetting = new import_obsidian15.Setting(containerEl).setName("Max reply length (tokens)").setDesc("Upper limit for one model reply. Separate from the context window, which is the input size. Claude requires a limit.").addText(
-      (text) => text.setPlaceholder("4096").setValue(String(this.plugin.settings.maxOutputTokens)).onChange(async (value) => {
-        const parsed = Number.parseInt(value.trim(), 10);
-        if (!Number.isNaN(parsed)) {
-          this.plugin.settings.maxOutputTokens = Math.max(256, parsed);
-          this.saveDebounced();
-        }
-      })
-    );
-    const semanticHeaderSetting = new import_obsidian15.Setting(containerEl).setName("\u{1F50D} Semantic Search (optional)").setHeading();
-    const semanticDescEl = containerEl.createEl("p", {
+    new import_obsidian14.Setting(containerEl).setName("Semantic Search (optional)").setHeading();
+    containerEl.createEl("p", {
       text: "Compare notes conceptually using vector embeddings. This allows the AI to find relevant journals and notes by meaning rather than exact keywords. Select a provider and build the index manually below.",
       cls: "engram-section-desc"
     });
-    const embedProviderSetting = new import_obsidian15.Setting(containerEl).setName("Embedding provider").setDesc("Select the API/service to generate note embeddings").addDropdown(
+    new import_obsidian14.Setting(containerEl).setName("Embedding provider").setDesc("Select the API/service to generate note embeddings").addDropdown(
       (drop) => drop.addOption("none", "Disabled").addOption("ollama", "Local \u2014 Ollama").addOption("openai", "OpenAI").addOption("custom", "Custom OpenAI-compatible").setValue(this.plugin.settings.embedProvider || "none").onChange(async (value) => {
         var _a2;
         this.plugin.settings.embedProvider = value;
@@ -101769,7 +101323,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         await this.save();
       })
     );
-    const ollamaUrlSetting = new import_obsidian15.Setting(containerEl).setName("Ollama embeddings URL").setDesc("Base URL of your Ollama instance").addText(
+    const ollamaUrlSetting = new import_obsidian14.Setting(containerEl).setName("Ollama embeddings URL").setDesc("Base URL of your Ollama instance").addText(
       (text) => text.setPlaceholder("http://localhost:11434").setValue(this.plugin.settings.ollamaEmbedUrl || "http://localhost:11434").onChange(async (value) => {
         var _a2;
         this.plugin.settings.ollamaEmbedUrl = value.trim();
@@ -101779,7 +101333,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         this.saveDebounced();
       })
     );
-    const ollamaModelSetting = new import_obsidian15.Setting(containerEl).setName("Ollama embedding model").setDesc("Ollama model name (e.g. nomic-embed-text)").addText(
+    const ollamaModelSetting = new import_obsidian14.Setting(containerEl).setName("Ollama embedding model").setDesc("Ollama model name (e.g. nomic-embed-text)").addText(
       (text) => text.setPlaceholder("nomic-embed-text").setValue(this.plugin.settings.ollamaEmbedModel || "nomic-embed-text").onChange(async (value) => {
         var _a2;
         this.plugin.settings.ollamaEmbedModel = value.trim();
@@ -101789,7 +101343,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         this.saveDebounced();
       })
     );
-    const openaiApiKeySetting = new import_obsidian15.Setting(containerEl).setName("OpenAI embeddings API Key").setDesc("Optional. If left blank, the OpenAI provider key is used, but only when OpenAI is your active provider").addText((text) => {
+    const openaiApiKeySetting = new import_obsidian14.Setting(containerEl).setName("OpenAI embeddings API Key").setDesc("Optional. If left blank, the OpenAI provider key is used, but only when OpenAI is your active provider").addText((text) => {
       text.setPlaceholder("sk-...").setValue(this.plugin.settings.openaiEmbedApiKey || "").onChange(async (value) => {
         var _a2;
         this.plugin.settings.openaiEmbedApiKey = value.trim();
@@ -101800,7 +101354,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
       });
       text.inputEl.type = "password";
     });
-    const openaiModelSetting = new import_obsidian15.Setting(containerEl).setName("OpenAI embedding model").setDesc("OpenAI model name (e.g. text-embedding-3-small)").addText(
+    const openaiModelSetting = new import_obsidian14.Setting(containerEl).setName("OpenAI embedding model").setDesc("OpenAI model name (e.g. text-embedding-3-small)").addText(
       (text) => text.setPlaceholder("text-embedding-3-small").setValue(this.plugin.settings.openaiEmbedModel || "text-embedding-3-small").onChange(async (value) => {
         var _a2;
         this.plugin.settings.openaiEmbedModel = value.trim();
@@ -101810,7 +101364,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         this.saveDebounced();
       })
     );
-    const customEmbedUrlSetting = new import_obsidian15.Setting(containerEl).setName("Custom embeddings URL").setDesc("Full endpoint URL for generating custom embeddings").addText(
+    const customEmbedUrlSetting = new import_obsidian14.Setting(containerEl).setName("Custom embeddings URL").setDesc("Full endpoint URL for generating custom embeddings").addText(
       (text) => text.setPlaceholder("http://localhost:8080/v1/embeddings").setValue(this.plugin.settings.customEmbedUrl || "").onChange(async (value) => {
         var _a2;
         this.plugin.settings.customEmbedUrl = value.trim();
@@ -101820,7 +101374,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         this.saveDebounced();
       })
     );
-    const customEmbedModelSetting = new import_obsidian15.Setting(containerEl).setName("Custom embedding model").setDesc("Model identifier for custom embeddings").addText(
+    const customEmbedModelSetting = new import_obsidian14.Setting(containerEl).setName("Custom embedding model").setDesc("Model identifier for custom embeddings").addText(
       (text) => text.setPlaceholder("my-embedding-model").setValue(this.plugin.settings.customEmbedModel || "").onChange(async (value) => {
         var _a2;
         this.plugin.settings.customEmbedModel = value.trim();
@@ -101830,7 +101384,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         this.saveDebounced();
       })
     );
-    const customEmbedApiKeySetting = new import_obsidian15.Setting(containerEl).setName("Custom embeddings API Key").setDesc("API key if required by the custom embeddings endpoint").addText((text) => {
+    const customEmbedApiKeySetting = new import_obsidian14.Setting(containerEl).setName("Custom embeddings API Key").setDesc("API key if required by the custom embeddings endpoint").addText((text) => {
       text.setPlaceholder("Optional API key").setValue(this.plugin.settings.customEmbedApiKey || "").onChange(async (value) => {
         var _a2;
         this.plugin.settings.customEmbedApiKey = value.trim();
@@ -101841,7 +101395,7 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
       });
       text.inputEl.type = "password";
     });
-    const indexEmbeddingsSetting = new import_obsidian15.Setting(containerEl).setName("Build semantic index").setDesc("Scan and generate embeddings for all notes. This is required for semantic search to work.");
+    const indexEmbeddingsSetting = new import_obsidian14.Setting(containerEl).setName("Build semantic index").setDesc("Scan and generate embeddings for all notes. This is required for semantic search to work.");
     let indexStatusEl = null;
     indexEmbeddingsSetting.addButton((btn) => {
       btn.setButtonText("Index Vault").setCta().onClick(async () => {
@@ -101849,21 +101403,21 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         if (indexStatusEl)
           indexStatusEl.remove();
         try {
-          new import_obsidian15.Notice("\u{1F9E0} Engram: Indexing vault embeddings\u2026");
+          new import_obsidian14.Notice("Engram: Indexing vault embeddings\u2026");
           await this.plugin.embeddingIndex.build(
             (path) => this.plugin.indexer.readNote(path)
           );
           await this.plugin.persistIndex();
-          new import_obsidian15.Notice(`\u{1F9E0} Engram: Indexing complete! ${this.plugin.embeddingIndex.entryCount} notes indexed.`);
+          new import_obsidian14.Notice(`Engram: Indexing complete! ${this.plugin.embeddingIndex.entryCount} notes indexed.`);
           indexStatusEl = indexEmbeddingsSetting.settingEl.createSpan({
-            text: `\u2705 ${this.plugin.embeddingIndex.entryCount} notes indexed`,
+            text: `${this.plugin.embeddingIndex.entryCount} notes indexed`,
             cls: "engram-test-result engram-test-ok"
           });
           indexStatusEl.setCssStyles({ marginLeft: "12px" });
         } catch (err) {
-          new import_obsidian15.Notice(`\u274C Indexing failed: ${err instanceof Error ? err.message : String(err)}`);
+          new import_obsidian14.Notice(`Indexing failed: ${err instanceof Error ? err.message : String(err)}`);
           indexStatusEl = indexEmbeddingsSetting.settingEl.createSpan({
-            text: `\u274C Indexing failed`,
+            text: `Indexing failed`,
             cls: "engram-test-result engram-test-err"
           });
           indexStatusEl.setCssStyles({ marginLeft: "12px" });
@@ -101872,73 +101426,13 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
         }
       });
     });
-    const chatHistoryHeaderSetting = new import_obsidian15.Setting(containerEl).setName("Chat history").setHeading();
-    const chatHistoryPathSetting = new import_obsidian15.Setting(containerEl).setName("Chat history folder").setDesc(
-      "Vault-relative path where chat sessions are stored as JSON files. This folder lives inside your vault so it syncs automatically with iCloud, Obsidian Sync, Dropbox, Git, or any other tool you use. Press Enter or click away to apply; existing chats are moved to the new folder. Default: Intelligence/Chats"
-    ).addText((text) => {
-      var _a2;
-      text.setPlaceholder("Intelligence/Chats").setValue((_a2 = this.plugin.settings.chatHistoryPath) != null ? _a2 : "Intelligence/Chats");
-      commitOnBlurOrEnter(text.inputEl, async (value) => {
-        this.debouncedSave.flush();
-        await changeChatHistoryPath(
-          {
-            app: this.app,
-            settings: this.plugin.settings,
-            store: this.plugin.chatHistoryStore,
-            service: this.plugin.chatService,
-            confirm: (opts) => showConfirmDialog(this.app, { ...opts, danger: false }),
-            saveSettings: () => this.plugin.saveSettings()
-          },
-          value || "Intelligence/Chats"
-        );
-        text.setValue(this.plugin.settings.chatHistoryPath);
-      });
-    });
-    const chatSyncSetting = new import_obsidian15.Setting(containerEl).setName("Sync chat history from vault").setDesc(
-      "Re-import all chat sessions from the vault folder above. Use this after a manual vault sync to pick up sessions from other devices."
-    ).addButton((btn) => {
-      btn.setButtonText("Sync now").onClick(async () => {
-        btn.setButtonText("Syncing\u2026").setDisabled(true);
-        try {
-          await this.plugin.syncChatsFromVault();
-        } finally {
-          btn.setButtonText("Sync now").setDisabled(false);
-        }
-      });
-    });
     const applyVisibility = () => {
-      var _a2, _b;
-      const advanced = (_a2 = this.plugin.settings.showAdvancedSettings) != null ? _a2 : false;
-      const activeProviderId = this.plugin.settings.activeProviderId;
-      const preset = PROVIDER_PRESETS.find((p) => p.id === activeProviderId);
-      const isCustom = activeProviderId === "custom";
-      const isLocal = (_b = preset == null ? void 0 : preset.isLocal) != null ? _b : false;
-      customUrlSetting.settingEl.style.display = isCustom ? "" : "none";
-      customTypeSetting.settingEl.style.display = isCustom ? "" : "none";
-      apiKeySetting.settingEl.style.display = !isLocal || isCustom ? "" : "none";
-      const needsModel = activeProviderId !== "local_llamacpp" && activeProviderId !== "local_lmstudio";
-      modelSetting.settingEl.style.display = advanced || needsModel ? "" : "none";
-      tempSetting.settingEl.style.display = advanced ? "" : "none";
-      memoryAutoExtractSetting.settingEl.style.display = advanced ? "" : "none";
-      memoryMaxTokensSetting.settingEl.style.display = advanced ? "" : "none";
-      memoryClearSetting.settingEl.style.display = advanced ? "" : "none";
-      excludePatternsSetting.settingEl.style.display = advanced ? "" : "none";
-      diffPreviewSetting.settingEl.style.display = advanced ? "" : "none";
-      diffThresholdSetting.settingEl.style.display = advanced && this.plugin.settings.showDiffPreview ? "" : "none";
-      contextHeaderSetting.settingEl.style.display = advanced ? "" : "none";
-      contextWindowSetting.settingEl.style.display = advanced ? "" : "none";
-      maxRecentMessagesSetting.settingEl.style.display = advanced ? "" : "none";
-      autoInjectNotesSetting.settingEl.style.display = advanced ? "" : "none";
-      toolCallingSetting.settingEl.style.display = advanced ? "" : "none";
-      toolCallDepthSetting.settingEl.style.display = advanced ? "" : "none";
-      maxOutputSetting.settingEl.style.display = advanced ? "" : "none";
-      const showEmbed = advanced && (this.plugin.settings.embedProvider !== void 0 && this.plugin.settings.embedProvider !== "none");
-      const isOllamaEmbed = advanced && this.plugin.settings.embedProvider === "ollama";
-      const isOpenAIEmbed = advanced && this.plugin.settings.embedProvider === "openai";
-      const isCustomEmbed = advanced && this.plugin.settings.embedProvider === "custom";
-      semanticHeaderSetting.settingEl.style.display = advanced ? "" : "none";
-      semanticDescEl.style.display = advanced ? "" : "none";
-      embedProviderSetting.settingEl.style.display = advanced ? "" : "none";
+      var _a2;
+      renderProviderRows();
+      const embed = (_a2 = this.plugin.settings.embedProvider) != null ? _a2 : "none";
+      const isOllamaEmbed = embed === "ollama";
+      const isOpenAIEmbed = embed === "openai";
+      const isCustomEmbed = embed === "custom";
       ollamaUrlSetting.settingEl.style.display = isOllamaEmbed ? "" : "none";
       ollamaModelSetting.settingEl.style.display = isOllamaEmbed ? "" : "none";
       openaiApiKeySetting.settingEl.style.display = isOpenAIEmbed ? "" : "none";
@@ -101946,12 +101440,10 @@ var EngramSettingTab = class extends import_obsidian15.PluginSettingTab {
       customEmbedUrlSetting.settingEl.style.display = isCustomEmbed ? "" : "none";
       customEmbedModelSetting.settingEl.style.display = isCustomEmbed ? "" : "none";
       customEmbedApiKeySetting.settingEl.style.display = isCustomEmbed ? "" : "none";
-      indexEmbeddingsSetting.settingEl.style.display = showEmbed ? "" : "none";
-      chatHistoryHeaderSetting.settingEl.style.display = advanced ? "" : "none";
-      chatHistoryPathSetting.settingEl.style.display = advanced ? "" : "none";
-      chatSyncSetting.settingEl.style.display = advanced ? "" : "none";
+      indexEmbeddingsSetting.settingEl.style.display = embed !== "none" ? "" : "none";
     };
     applyVisibility();
+    void loadModels();
   }
 };
 
@@ -101997,6 +101489,10 @@ var ProviderFactory = class {
     const status = await this.provider.healthCheck(this.settings.model || void 0);
     return status.modelFound === false ? `${status.model} (not in server's model list)` : status.model;
   }
+  /** Chat models offered by the configured provider. Throws a readable error on failure. */
+  async listModels() {
+    return this.provider.listModels();
+  }
   /**
    * Run a full conversation turn, handling tool calls up to maxDepth.
    * Yields the working message list when the turn ends. A turn that fails
@@ -102005,19 +101501,7 @@ var ProviderFactory = class {
   async *runTurn(messages, toolExecutor, onChunk) {
     const workingMessages = [...messages];
     let depth = 0;
-    const maxDepth = this.settings.maxToolCallDepth;
-    if (this.settings.toolCallingMode === "prompt_injection") {
-      const sysIdx = workingMessages.findIndex((m) => m.role === "system");
-      if (sysIdx >= 0) {
-        const sysMsg = workingMessages[sysIdx];
-        if (typeof sysMsg.content === "string" && !sysMsg.content.includes("Available tools:")) {
-          workingMessages[sysIdx] = {
-            ...sysMsg,
-            content: sysMsg.content + "\n\n" + TOOL_INJECTION_PROMPT
-          };
-        }
-      }
-    }
+    const maxDepth = MAX_TOOL_CALL_DEPTH;
     const controller = new AbortController();
     this.abortController = controller;
     let lastError = "";
@@ -102034,16 +101518,13 @@ var ProviderFactory = class {
           yield { messages: workingMessages };
           return;
         }
-        const useNative = this.settings.toolCallingMode === "native" && this.provider.supportsTools;
+        const useNative = this.provider.supportsTools;
         const streamOptions = {
           model: this.settings.model || "",
-          temperature: this.settings.temperature,
           signal: controller.signal,
-          toolCallingMode: this.settings.toolCallingMode,
           ...useNative ? { tools: TOOL_DEFINITIONS, toolChoice: "auto" } : {}
         };
-        const configured = Math.floor(Number(this.settings.maxOutputTokens));
-        streamOptions.maxTokens = configured > 0 ? configured : 4096;
+        streamOptions.maxTokens = MAX_OUTPUT_TOKENS;
         let result;
         try {
           result = await this.provider.stream(workingMessages, streamOptions, tap);
@@ -102054,19 +101535,11 @@ var ProviderFactory = class {
           yield { messages: workingMessages, error: error2 };
           return;
         }
-        let { toolCalls, text: assistantText, finishReason } = result;
+        const { toolCalls, text: assistantText, finishReason } = result;
         if (finishReason === "error") {
           onChunk({ type: "done" });
           yield { messages: workingMessages, error: lastError || "The request failed." };
           return;
-        }
-        if (this.settings.toolCallingMode === "prompt_injection" && assistantText && toolCalls.length === 0) {
-          const injected = parseInjectionToolCalls(assistantText);
-          if (injected.length > 0) {
-            toolCalls = injected;
-            assistantText = assistantText.replace(/<tool_call>[\s\S]*?<\/tool_call>/g, "").trim();
-            finishReason = "tool_calls";
-          }
         }
         const aborted = finishReason === "abort" || controller.signal.aborted;
         if (!aborted && !assistantText.trim() && toolCalls.length === 0) {
@@ -102126,111 +101599,74 @@ var ProviderFactory = class {
     }
   }
 };
-function parseInjectionToolCalls(text) {
-  var _a2;
-  const calls = [];
-  const regex = /<tool_call>\s*([\s\S]*?)\s*<\/tool_call>/g;
-  let match;
-  while ((match = regex.exec(text)) !== null) {
-    try {
-      const parsed = JSON.parse(match[1]);
-      if (parsed.name) {
-        calls.push({
-          id: `inj_${Date.now()}_${Math.random().toString(36).slice(2)}`,
-          type: "function",
-          function: {
-            name: parsed.name,
-            arguments: JSON.stringify((_a2 = parsed.arguments) != null ? _a2 : {})
-          }
-        });
-      }
-    } catch (e) {
-    }
-  }
-  return calls;
-}
 
 // src/chat/ChatHistoryStore.ts
-var import_obsidian16 = require("obsidian");
+var import_obsidian15 = require("obsidian");
 var SCHEMA_VERSION = 1;
 var ChatHistoryStore = class {
-  constructor(app, folderPath, tracker) {
+  constructor(app, folderPath) {
     this.app = app;
-    this.folderPath = (0, import_obsidian16.normalizePath)(folderPath);
-    this.tracker = tracker;
+    this.folderPath = (0, import_obsidian15.normalizePath)(folderPath);
   }
-  /** Current storage folder (vault-relative, normalized). */
+  /** Current storage folder (relative to the vault root, normalized). */
   get path() {
     return this.folderPath;
   }
   // ── Public API ─────────────────────────────────────────────────────────────
   /** Ensure the storage folder exists. Call once on plugin load. */
   async initialize() {
-    await this.ensureFolder(this.folderPath);
-  }
-  /** Update the folder path (called after settings change). */
-  setFolderPath(folderPath) {
-    this.folderPath = (0, import_obsidian16.normalizePath)(folderPath);
+    await this.ensureFolder();
   }
   async loadAll() {
-    var _a2;
-    const folder = this.app.vault.getAbstractFileByPath(this.folderPath);
-    if (!(folder instanceof import_obsidian16.TFolder))
+    const adapter = this.app.vault.adapter;
+    if (!await adapter.exists(this.folderPath))
       return [];
     const sessions = [];
-    for (const child of folder.children) {
-      if (!(child instanceof import_obsidian16.TFile) || child.extension !== "json")
+    const { files } = await adapter.list(this.folderPath);
+    for (const filePath of files) {
+      if (!filePath.endsWith(".json"))
         continue;
       try {
         let raw = "";
         try {
-          raw = await this.app.vault.read(child);
+          raw = await adapter.read(filePath);
           const parsed = JSON.parse(raw);
           const session = this.deserialize(parsed);
           if (session) {
             sessions.push(session);
             continue;
           }
+          throw new Error("invalid session shape");
         } catch (e) {
-          console.warn(`[Engram] Primary file "${child.path}" corrupt, attempting recovery from .bak:`, e);
-          const bakPath = child.path + ".bak";
-          const bakFile = this.app.vault.getAbstractFileByPath(bakPath);
-          if (bakFile instanceof import_obsidian16.TFile) {
-            raw = await this.app.vault.read(bakFile);
+          console.warn(`[Engram] Primary file "${filePath}" corrupt, attempting recovery from .bak:`, e);
+          const bakPath = `${filePath}.bak`;
+          if (await adapter.exists(bakPath)) {
+            raw = await adapter.read(bakPath);
             const parsed = JSON.parse(raw);
             const session = this.deserialize(parsed);
             if (session) {
               sessions.push(session);
-              (_a2 = this.tracker) == null ? void 0 : _a2.mark(child.path);
-              await this.app.vault.modify(child, raw);
+              await adapter.write(filePath, raw);
               continue;
             }
           }
           throw e;
         }
       } catch (e) {
-        console.warn(`[Engram] ChatHistoryStore: skipping corrupt file "${child.path}":`, e);
+        console.warn(`[Engram] ChatHistoryStore: skipping corrupt file "${filePath}":`, e);
       }
     }
     return sessions;
   }
   async save(session) {
-    var _a2;
-    await this.ensureFolder(this.folderPath);
+    await this.ensureFolder();
+    const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(session.id);
-    (_a2 = this.tracker) == null ? void 0 : _a2.mark(filePath);
-    const existing = this.app.vault.getAbstractFileByPath(filePath);
-    if (existing instanceof import_obsidian16.TFile) {
+    if (await adapter.exists(filePath)) {
       try {
-        const current = await this.app.vault.read(existing);
+        const current = await adapter.read(filePath);
         if (current && current.trim().length > 0) {
-          const bakPath = filePath + ".bak";
-          const bakFile = this.app.vault.getAbstractFileByPath(bakPath);
-          if (bakFile instanceof import_obsidian16.TFile) {
-            await this.app.vault.modify(bakFile, current);
-          } else {
-            await this.app.vault.create(bakPath, current);
-          }
+          await adapter.write(`${filePath}.bak`, current);
           try {
             const parsed = JSON.parse(current);
             if (parsed && typeof parsed.createdAt === "number") {
@@ -102242,143 +101678,56 @@ var ChatHistoryStore = class {
       } catch (err) {
         console.warn(`[Engram] Failed to create session backup for ${session.id}:`, err);
       }
-      const content = JSON.stringify(this.serialize(session), null, 2);
-      await this.app.vault.modify(existing, content);
-    } else {
-      const content = JSON.stringify(this.serialize(session), null, 2);
-      try {
-        await this.app.vault.create(filePath, content);
-      } catch (err) {
-        const retryFile = this.app.vault.getAbstractFileByPath(filePath);
-        if (retryFile instanceof import_obsidian16.TFile) {
-          await this.app.vault.modify(retryFile, content);
-        } else {
-          throw err;
-        }
-      }
     }
+    const content = JSON.stringify(this.serialize(session), null, 2);
+    await adapter.write(filePath, content);
   }
-  /**
-   * Delete the vault file for a session, following the user's file deletion
-   * preference (system trash, Obsidian trash or permanent delete).
-   */
+  /** Delete the stored file for a session (and its backup, if any). */
   async delete(id) {
-    var _a2;
+    const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(id);
-    const file = this.app.vault.getAbstractFileByPath(filePath);
-    if (file instanceof import_obsidian16.TFile) {
-      (_a2 = this.tracker) == null ? void 0 : _a2.mark(filePath);
-      await this.app.fileManager.trashFile(file);
-    }
+    if (await adapter.exists(filePath))
+      await adapter.remove(filePath);
+    const bakPath = `${filePath}.bak`;
+    if (await adapter.exists(bakPath))
+      await adapter.remove(bakPath);
   }
   /** Load and parse a single session file by ID. Returns null if missing/corrupt. */
   async loadOne(id) {
+    const adapter = this.app.vault.adapter;
     const filePath = this.sessionPath(id);
-    const file = this.app.vault.getAbstractFileByPath(filePath);
-    if (!(file instanceof import_obsidian16.TFile))
+    if (!await adapter.exists(filePath))
       return null;
     try {
-      const raw = await this.app.vault.read(file);
+      const raw = await adapter.read(filePath);
       return this.deserialize(JSON.parse(raw));
     } catch (e) {
       console.warn(`[Engram] ChatHistoryStore: failed to load session "${id}":`, e);
       return null;
     }
   }
-  /** Returns true if the vault file for the given ID exists. */
-  exists(id) {
-    return this.app.vault.getAbstractFileByPath(this.sessionPath(id)) instanceof import_obsidian16.TFile;
-  }
-  /**
-   * Returns true if the given vault file path belongs to this store's folder.
-   * Use this in vault event handlers to filter relevant file changes.
-   */
-  isOwnedPath(filePath) {
-    const normalised = (0, import_obsidian16.normalizePath)(filePath);
-    return normalised.startsWith(this.folderPath + "/") && normalised.endsWith(".json");
-  }
-  /**
-   * Extract a session ID from a vault file path managed by this store.
-   * Returns null if the path is not a valid store path.
-   */
-  idFromPath(filePath) {
-    var _a2;
-    if (!this.isOwnedPath(filePath))
-      return null;
-    const fileName = (_a2 = filePath.split("/").pop()) != null ? _a2 : "";
-    return fileName.replace(/\.json$/, "") || null;
-  }
-  /**
-   * Migrate all JSON files from `oldFolderPath` into the current folder.
-   * Used for the one-time `.engram/chats` → `Intelligence/Chats` move.
-   * After all files are moved, removes the old (now-empty) folder.
-   * Returns the number of sessions migrated.
-   */
-  async migrateFrom(oldFolderPath) {
-    var _a2;
-    const normOld = (0, import_obsidian16.normalizePath)(oldFolderPath);
-    const oldFolder = this.app.vault.getAbstractFileByPath(normOld);
-    if (!(oldFolder instanceof import_obsidian16.TFolder))
-      return 0;
-    await this.ensureFolder(this.folderPath);
-    let count = 0;
-    for (const child of [...oldFolder.children]) {
-      if (!(child instanceof import_obsidian16.TFile))
-        continue;
-      if (child.name.endsWith(".json.bak")) {
-        const bakNew = (0, import_obsidian16.normalizePath)(`${this.folderPath}/${child.name}`);
-        try {
-          if (this.app.vault.getAbstractFileByPath(bakNew))
-            await this.app.fileManager.trashFile(child);
-          else
-            await this.app.vault.rename(child, bakNew);
-        } catch (e) {
-          console.warn(`[Engram] migrateFrom: could not move "${child.path}":`, e);
-        }
-        continue;
-      }
-      if (child.extension !== "json")
-        continue;
-      try {
-        const newPath = (0, import_obsidian16.normalizePath)(`${this.folderPath}/${child.name}`);
-        const existing = this.app.vault.getAbstractFileByPath(newPath);
-        if (existing instanceof import_obsidian16.TFile) {
-          await this.app.fileManager.trashFile(child);
-        } else {
-          (_a2 = this.tracker) == null ? void 0 : _a2.mark(newPath);
-          await this.app.vault.rename(child, newPath);
-          count++;
-        }
-      } catch (e) {
-        console.warn(`[Engram] migrateFrom: could not move "${child.path}":`, e);
-      }
-    }
-    try {
-      const refreshed = this.app.vault.getAbstractFileByPath(normOld);
-      if (refreshed instanceof import_obsidian16.TFolder && refreshed.children.length === 0) {
-        await this.app.fileManager.trashFile(refreshed);
-      }
-    } catch (e) {
-    }
-    return count;
+  /** Returns true if the stored file for the given ID exists. */
+  async exists(id) {
+    return this.app.vault.adapter.exists(this.sessionPath(id));
   }
   // ── Private ────────────────────────────────────────────────────────────────
   sessionPath(id) {
-    return (0, import_obsidian16.normalizePath)(`${this.folderPath}/${id}.json`);
+    return (0, import_obsidian15.normalizePath)(`${this.folderPath}/${id}.json`);
   }
   /** Create the folder and every missing parent (e.g. "AI/Chats" needs "AI" first). */
-  async ensureFolder(path) {
-    if (this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian16.TFolder)
+  async ensureFolder() {
+    const adapter = this.app.vault.adapter;
+    if (await adapter.exists(this.folderPath))
       return;
     let current = "";
-    for (const segment of path.split("/")) {
+    for (const segment of this.folderPath.split("/")) {
       if (!segment)
         continue;
       current = current ? `${current}/${segment}` : segment;
-      if (this.app.vault.getAbstractFileByPath(current))
+      if (await adapter.exists(current))
         continue;
       try {
-        await this.app.vault.createFolder(current);
+        await adapter.mkdir(current);
       } catch (e) {
       }
     }
@@ -102431,9 +101780,8 @@ var ChatHistoryStore = class {
 
 // src/chat/ChatSessionService.ts
 var ChatSessionService = class {
-  constructor(store, tracker, opts) {
+  constructor(store, opts) {
     this.store = store;
-    this.tracker = tracker;
     this.opts = opts;
     this.sessions = [];
     this.timers = /* @__PURE__ */ new Map();
@@ -102446,7 +101794,7 @@ var ChatSessionService = class {
   }
   // ── Writes from the UI ────────────────────────────────────────────────────
   /**
-   * Upsert a session in memory and schedule a debounced write to its vault file.
+   * Upsert a session in memory and schedule a debounced write to its storage file.
    * Empty sessions (no messages) are kept in memory for the UI but have no file.
    */
   upsert(session) {
@@ -102511,104 +101859,14 @@ var ChatSessionService = class {
   hasPending(id) {
     return id === void 0 ? this.pending.size > 0 : this.pending.has(id);
   }
-  // ── Reads / sync ──────────────────────────────────────────────────────────
-  /**
-   * Re-import from vault files. Sessions with unsaved local changes and empty
-   * sessions open in a view are kept.
-   */
-  async syncFromVault() {
+  // ── Reads ─────────────────────────────────────────────────────────────────
+  /** Load every session from storage into memory. Called once on plugin load. */
+  async loadAll() {
     const fromDisk = await this.store.loadAll();
-    const merged = /* @__PURE__ */ new Map();
-    for (const s of fromDisk)
-      merged.set(s.id, s);
-    for (const [id, local] of this.pending)
-      merged.set(id, local);
-    const active = this.opts.getActiveSessionIds();
-    for (const s of this.sessions) {
-      const empty = !s.messages || s.messages.length === 0;
-      if (empty && active.has(s.id) && !merged.has(s.id))
-        merged.set(s.id, s);
-    }
-    this.sessions = [...merged.values()];
+    this.sessions = [...fromDisk];
     this.sort();
     this.opts.onChanged();
     return fromDisk.length;
-  }
-  // ── Vault events ──────────────────────────────────────────────────────────
-  /** A chat file was created or modified. Returns true if the path belongs to the chat folder. */
-  async onFileChanged(file) {
-    if (!this.store.isOwnedPath(file.path))
-      return false;
-    if (this.tracker.isOwn(file.path))
-      return true;
-    const id = this.store.idFromPath(file.path);
-    if (!id)
-      return true;
-    if (this.pending.has(id))
-      return true;
-    const session = await this.store.loadOne(id);
-    if (!session)
-      return true;
-    const idx = this.sessions.findIndex((s) => s.id === id);
-    if (idx >= 0) {
-      if (session.updatedAt > this.sessions[idx].updatedAt)
-        this.sessions[idx] = session;
-      else
-        return true;
-    } else {
-      this.sessions.push(session);
-    }
-    this.sort();
-    this.opts.onChanged();
-    return true;
-  }
-  /** A chat file was deleted. Returns true if the path belongs to the chat folder. */
-  onFileDeleted(path) {
-    if (!this.store.isOwnedPath(path))
-      return false;
-    if (this.tracker.isOwn(path))
-      return true;
-    const id = this.store.idFromPath(path);
-    if (!id)
-      return true;
-    if (this.pending.has(id))
-      return true;
-    if (!this.sessions.some((x) => x.id === id))
-      return true;
-    this.sessions = this.sessions.filter((x) => x.id !== id);
-    this.opts.onChanged();
-    return true;
-  }
-};
-
-// src/chat/OwnOpTracker.ts
-var norm = (p) => p.replace(/\\/g, "/").replace(/\/+/g, "/").toLowerCase();
-var OwnOpTracker = class {
-  constructor(ttlMs = 5e3, now = () => Date.now()) {
-    this.ttlMs = ttlMs;
-    this.now = now;
-    this.marks = /* @__PURE__ */ new Map();
-  }
-  /** Call right BEFORE writing/deleting `path`. */
-  mark(path) {
-    const t = this.now();
-    for (const [key, expires] of this.marks) {
-      if (expires <= t)
-        this.marks.delete(key);
-    }
-    this.marks.set(norm(path), t + this.ttlMs);
-  }
-  /** True while an event for `path` should be attributed to the plugin itself. */
-  isOwn(path) {
-    const key = norm(path);
-    const expires = this.marks.get(key);
-    if (expires === void 0)
-      return false;
-    if (expires <= this.now()) {
-      this.marks.delete(key);
-      return false;
-    }
-    return true;
   }
 };
 
@@ -102650,8 +101908,8 @@ var PluginDataStore = class {
 
 // src/utils/settingsSignature.ts
 function scopeSignature(s) {
-  var _a2, _b;
-  return JSON.stringify([s.scopeMode, [...(_a2 = s.scopeFolders) != null ? _a2 : []].sort(), (_b = s.excludePatterns) != null ? _b : []]);
+  var _a2;
+  return JSON.stringify([s.scopeMode, [...(_a2 = s.scopeFolders) != null ? _a2 : []].sort()]);
 }
 function providerSignature(s) {
   var _a2, _b;
@@ -102665,10 +101923,10 @@ function providerSignature(s) {
 }
 
 // src/utils/settingsMigration.ts
-var SETTINGS_VERSION = 2;
+var SETTINGS_VERSION = 6;
 var clone = (v) => JSON.parse(JSON.stringify(v));
 function migrateSettings(stored, defaults) {
-  var _a2;
+  var _a2, _b, _c, _d, _e, _f;
   const messages = [];
   const raw = stored && typeof stored === "object" ? { ...stored } : null;
   if (raw) {
@@ -102698,21 +101956,11 @@ function migrateSettings(stored, defaults) {
     settings.activePersonaId = "default";
   if (!Array.isArray(settings.scopeFolders))
     settings.scopeFolders = [];
-  if (!Array.isArray(settings.excludePatterns))
-    settings.excludePatterns = clone(defaults.excludePatterns);
   if (!raw) {
     settings.settingsVersion = SETTINGS_VERSION;
     return { settings, messages, changed: false };
   }
   const from = typeof raw.settingsVersion === "number" ? raw.settingsVersion : 0;
-  if (from < 1) {
-    if (raw.autoExtractMemory === true || raw.autoExtractMemory === void 0) {
-      messages.push(
-        "Engram: automatic memory extraction is now off by default. Use /memory to review and save facts, or turn it back on in Advanced settings."
-      );
-    }
-    settings.autoExtractMemory = false;
-  }
   if (from < 2) {
     const keys = { ...(_a2 = settings.providerApiKeys) != null ? _a2 : {} };
     const legacy = typeof raw.providerApiKey === "string" ? raw.providerApiKey.trim() : "";
@@ -102721,50 +101969,105 @@ function migrateSettings(stored, defaults) {
     settings.providerApiKeys = keys;
     settings.providerApiKey = "";
   }
+  if (from < 3) {
+    delete settings.temperature;
+    const models = { ...(_b = settings.providerModels) != null ? _b : {} };
+    if (settings.model && !models[settings.activeProviderId])
+      models[settings.activeProviderId] = settings.model;
+    settings.providerModels = models;
+  }
+  if (from < 4) {
+    const id = settings.activeProviderId;
+    if (id.startsWith("local_")) {
+      settings.activeProviderId = "custom";
+      const keys = { ...(_c = settings.providerApiKeys) != null ? _c : {} };
+      if (keys[id] && !keys.custom)
+        keys.custom = keys[id];
+      settings.providerApiKeys = keys;
+    }
+    const models = { ...(_d = settings.providerModels) != null ? _d : {} };
+    for (const key of Object.keys(models)) {
+      if (!key.startsWith("local_"))
+        continue;
+      if (!models.custom && key === id)
+        models.custom = models[key];
+      delete models[key];
+    }
+    settings.providerModels = models;
+  }
+  if (from < 5 && settings.activeProviderId === "groq") {
+    settings.activeProviderId = "custom_cloud";
+    const keys = { ...(_e = settings.providerApiKeys) != null ? _e : {} };
+    if (keys.groq && !keys.custom_cloud)
+      keys.custom_cloud = keys.groq;
+    delete keys.groq;
+    settings.providerApiKeys = keys;
+    const models = { ...(_f = settings.providerModels) != null ? _f : {} };
+    if (models.groq && !models.custom_cloud)
+      models.custom_cloud = models.groq;
+    delete models.groq;
+    settings.providerModels = models;
+  }
+  if (from < 6) {
+    const loose = settings;
+    delete loose.memoryPath;
+    delete loose.autoExtractMemory;
+    delete loose.showAdvancedSettings;
+  }
   settings.settingsVersion = SETTINGS_VERSION;
   return { settings, messages, changed: from < SETTINGS_VERSION };
 }
 
-// src/ui/BackupPickerModal.ts
-var import_obsidian17 = require("obsidian");
-var BackupPickerModal = class extends import_obsidian17.Modal {
-  constructor(app, choices, onSubmit) {
+// src/ui/MemoryEditorModal.ts
+var import_obsidian16 = require("obsidian");
+var MemoryEditorModal = class extends import_obsidian16.Modal {
+  constructor(app, memory, initial) {
     super(app);
-    this.choices = choices;
-    this.onSubmit = onSubmit;
-    this.result = null;
-    this.titleEl.setText("Restore memory from backup");
+    this.memory = memory;
+    this.initial = initial;
   }
   onOpen() {
     const { contentEl } = this;
-    contentEl.empty();
+    this.titleEl.setText("Your memory");
+    contentEl.addClass("engram-memory-editor");
     contentEl.createEl("p", {
-      text: "Pick a backup. Your current memory file (if any) is backed up first.",
-      cls: "engram-modal-subtitle"
+      text: 'Each line starting with "- [date|id]" is one remembered fact. Edit the text, or delete a line to forget it. Keep the "[date|id]" part of a line unchanged.',
+      cls: "setting-item-description"
     });
-    const list = contentEl.createDiv({ cls: "engram-undo-list" });
-    for (const choice of this.choices) {
-      const item = list.createDiv({ cls: "engram-undo-item" });
-      item.createSpan({ text: choice.label, cls: "engram-undo-desc" });
-      item.addEventListener("click", () => {
-        this.result = choice.path;
-        this.close();
-      });
-    }
-    const cancel = contentEl.createEl("button", { text: "Cancel", cls: "engram-modal-cancel" });
-    cancel.setCssStyles({ marginTop: "8px" });
+    const area = contentEl.createEl("textarea", { cls: "engram-memory-editor-text" });
+    area.value = this.initial;
+    area.rows = 18;
+    area.spellcheck = false;
+    const buttons = contentEl.createDiv({ cls: "modal-button-container" });
+    const save = buttons.createEl("button", { text: "Save", cls: "mod-cta" });
+    const cancel = buttons.createEl("button", { text: "Cancel" });
     cancel.addEventListener("click", () => this.close());
+    save.addEventListener("click", () => {
+      void (async () => {
+        var _a2;
+        save.disabled = true;
+        const result = await this.memory.saveRaw(area.value);
+        if (result.ok) {
+          new import_obsidian16.Notice("Engram: memory saved.");
+          this.close();
+        } else {
+          new import_obsidian16.Notice(`Engram: could not save memory: ${result.ok ? "" : (_a2 = result.message) != null ? _a2 : result.reason}`);
+          save.disabled = false;
+        }
+      })();
+    });
   }
   onClose() {
-    this.onSubmit(this.result);
+    this.contentEl.empty();
   }
 };
-function showBackupPicker(app, choices) {
-  return new Promise((resolve) => new BackupPickerModal(app, choices, resolve).open());
+async function showMemoryEditor(app, memory) {
+  const text = await memory.loadForEditing();
+  new MemoryEditorModal(app, memory, text).open();
 }
 
 // src/main.ts
-var EngramPlugin = class extends import_obsidian18.Plugin {
+var EngramPlugin = class extends import_obsidian17.Plugin {
   constructor() {
     super(...arguments);
     this.dataStore = new PluginDataStore(this);
@@ -102772,10 +102075,11 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     this.chatsReady = new Promise((resolve) => {
       this.resolveChatsReady = resolve;
     });
-    this.chatOwnOps = new OwnOpTracker();
     this.indexRebuildTimer = null;
     this.scopeRebuildTimer = null;
     this.pendingMigrationMessages = [];
+    /** Vault path of the memory file from before it moved into the plugin folder ('' if none). */
+    this.legacyMemoryPath = "";
     this.lastScopeSig = "";
     this.lastProviderSig = "";
   }
@@ -102785,15 +102089,12 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
   }
   // ── Lifecycle ───────────────────────────────────────────────────────────────
   async onload() {
+    var _a2;
     await this.loadSettings();
     setConfigDir(this.app.vault.configDir);
-    this.chatHistoryStore = new ChatHistoryStore(
-      this.app,
-      this.settings.chatHistoryPath,
-      this.chatOwnOps
-    );
-    this.chatService = new ChatSessionService(this.chatHistoryStore, this.chatOwnOps, {
-      getActiveSessionIds: () => this.getOpenChatSessionIds(),
+    const pluginDir = (_a2 = this.manifest.dir) != null ? _a2 : `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    this.chatHistoryStore = new ChatHistoryStore(this.app, `${pluginDir}/chats`);
+    this.chatService = new ChatSessionService(this.chatHistoryStore, {
       onChanged: () => this.notifyChatViewsSessionsChanged()
     });
     this.initServices();
@@ -102822,26 +102123,17 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     });
     this.addCommand({
       id: "engram-open-memory",
-      name: "Open memory file",
+      name: "Open memory",
       callback: () => this.openMemoryFile()
-    });
-    this.addCommand({
-      id: "engram-restore-memory",
-      name: "Restore memory from backup",
-      callback: () => this.restoreMemoryFromBackup()
-    });
-    this.addCommand({
-      id: "engram-sync-chats",
-      name: "Sync chat history from vault",
-      callback: () => this.syncChatsFromVault()
     });
     this.addSettingTab(new EngramSettingTab(this.app, this));
   }
   /** Runs once, after the workspace layout (and with it the vault) is ready. */
   async onLayoutReadyInit() {
     this.memoryManager.markReady();
+    await this.migrateLegacyMemory();
     for (const message of this.pendingMigrationMessages)
-      new import_obsidian18.Notice(message, 15e3);
+      new import_obsidian17.Notice(message, 15e3);
     this.pendingMigrationMessages = [];
     try {
       await this.chatHistoryStore.initialize();
@@ -102863,8 +102155,11 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
   }
   // ── Settings ────────────────────────────────────────────────────────────────
   async loadSettings() {
+    var _a2;
     await this.dataStore.load();
     const data = this.dataStore.get();
+    const storedMemoryPath = (_a2 = data == null ? void 0 : data.settings) == null ? void 0 : _a2.memoryPath;
+    this.legacyMemoryPath = typeof storedMemoryPath === "string" ? storedMemoryPath.trim() : "";
     const migration = migrateSettings(data == null ? void 0 : data.settings, DEFAULT_SETTINGS);
     this.settings = migration.settings;
     this.pendingMigrationMessages = migration.messages;
@@ -102877,7 +102172,7 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     this.lastProviderSig = providerSignature(this.settings);
   }
   async saveSettings() {
-    var _a2, _b, _c, _d, _e;
+    var _a2, _b, _c, _d;
     await this.dataStore.update((d) => {
       d.settings = this.settings;
     });
@@ -102885,7 +102180,6 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     (_b = this.toolExecutor) == null ? void 0 : _b.updateSettings(this.settings);
     (_c = this.contextBuilder) == null ? void 0 : _c.updateSettings(this.settings);
     (_d = this.indexer) == null ? void 0 : _d.updateSettings(this.settings);
-    (_e = this.memoryManager) == null ? void 0 : _e.updateConfig(this.settings.memoryPath);
     const scopeSig = scopeSignature(this.settings);
     if (scopeSig !== this.lastScopeSig) {
       this.lastScopeSig = scopeSig;
@@ -102910,55 +102204,62 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
       void this.buildIndexInBackground();
     }, 2e3);
   }
-  // ── Connection test (called from settings UI) ────────────────────────────────
-  async testConnection() {
-    try {
-      this.providerFactory.updateSettings(this.settings);
-      const model = await this.providerFactory.healthCheck();
-      return `\u2705 Connected \u2014 model: ${model}`;
-    } catch (e) {
-      return `\u274C ${e.message}`;
-    }
+  // ── Model list (called from settings UI) ─────────────────────────────────────
+  /**
+   * Fetch the chat models offered by the provider as currently configured,
+   * including edits not yet saved. Doubles as the connection test.
+   */
+  async listModels() {
+    this.providerFactory.updateSettings(this.settings);
+    return this.providerFactory.listModels();
   }
   // ── Memory helpers ───────────────────────────────────────────────────────────
-  async openMemoryFile() {
-    await this.memoryManager.openInEditor();
-  }
-  /** Pick a local backup and put it back as the memory file (current content is backed up first). */
-  async restoreMemoryFromBackup() {
-    var _a2;
-    const backups = await this.memoryManager.describeBackups();
-    if (backups.length === 0) {
-      new import_obsidian18.Notice("\u{1F9E0} Engram: no memory backups exist yet.");
-      return;
+  /**
+   * One-time move: copy the memory file from its old place in the vault into the
+   * plugin folder, and add any facts that were queued while it was missing. The
+   * old vault file is left untouched.
+   */
+  async migrateLegacyMemory() {
+    const legacy = this.legacyMemoryPath;
+    this.legacyMemoryPath = "";
+    try {
+      const adapter = this.app.vault.adapter;
+      if (legacy && !await adapter.exists(this.memoryManager.path)) {
+        const file = this.app.vault.getAbstractFileByPath(normalisePath(legacy));
+        if (file instanceof import_obsidian17.TFile) {
+          const res = await this.memoryManager.saveRaw(await this.app.vault.read(file));
+          if (res.ok) {
+            new import_obsidian17.Notice(
+              `Engram: your memory was copied from "${legacy}" into the plugin folder. The old file in your vault is untouched; you can delete it.`,
+              15e3
+            );
+          }
+        }
+      }
+      const data = this.dataStore.get();
+      const queued = Array.isArray(data.pendingMemoryFacts) ? data.pendingMemoryFacts : [];
+      if (queued.length > 0)
+        await this.memoryManager.add(queued);
+      if ("pendingMemoryFacts" in data || "memoryState" in data) {
+        await this.dataStore.update((d) => {
+          delete d.pendingMemoryFacts;
+          delete d.memoryState;
+        });
+      }
+    } catch (e) {
+      console.warn("[Engram] Could not move the memory file:", e);
     }
-    const picked = await showBackupPicker(
-      this.app,
-      backups.map((b) => ({
-        path: b.path,
-        label: `${b.timestamp ? new Date(b.timestamp).toLocaleString() : b.name} \xB7 ${b.entryCount} memories`
-      }))
-    );
-    if (!picked)
-      return;
-    const ok = await showConfirmDialog(this.app, {
-      title: "Restore memory?",
-      message: "Replace the current memory file with this backup? The current content is backed up first.",
-      confirmLabel: "Restore",
-      cancelLabel: "Cancel",
-      danger: true
-    });
-    if (!ok)
-      return;
-    const result = await this.memoryManager.restoreBackup(picked);
-    new import_obsidian18.Notice(result.ok ? "\u{1F9E0} Engram: memory restored from backup." : `\u{1F9E0} Engram: restore failed: ${(_a2 = result.message) != null ? _a2 : result.reason}`);
   }
-  /** Remove every memory entry (free text in the file stays). Asks first; a backup is taken. */
+  /** Show the memory in an editor. The file is in the plugin folder, so it cannot open as a note. */
+  async openMemoryFile() {
+    await showMemoryEditor(this.app, this.memoryManager);
+  }
+  /** Remove every memory entry (free text in the file stays). Asks first. */
   async clearAllMemory() {
     var _a2;
     const ok = await showConfirmDialog(this.app, {
       title: "Clear all memory?",
-      message: "This removes every memory entry from the memory file. Your own notes in that file stay, and a backup is saved so you can restore it.",
+      message: "This removes every memory entry. Your own text in the memory stays. This cannot be undone.",
       confirmLabel: "Clear all",
       cancelLabel: "Cancel",
       danger: true
@@ -102967,63 +102268,67 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
       return;
     const result = await this.memoryManager.clearAll();
     if (result.ok)
-      new import_obsidian18.Notice("\u{1F9E0} Engram: memory cleared (backup saved).");
-    else if (result.reason === "missing_file")
-      new import_obsidian18.Notice("\u{1F9E0} Engram: the memory file is missing, nothing to clear.");
+      new import_obsidian17.Notice("Engram: memory cleared.");
     else
-      new import_obsidian18.Notice(`\u{1F9E0} Engram: could not clear memory: ${(_a2 = result.message) != null ? _a2 : result.reason}`);
+      new import_obsidian17.Notice(`Engram: could not clear memory: ${(_a2 = result.message) != null ? _a2 : result.reason}`);
   }
   // ── Chat Sessions ────────────────────────────────────────────────────────────
   /**
-   * Load chat sessions at startup.
-   *
-   * Migration priority (in order):
-   *   1. One-time folder migration: .engram/chats → Intelligence/Chats (v5.0.47 → v5.0.49)
-   *   2. One-time data.json migration: legacy chatSessions key → vault files (pre-v5.0.47)
-   *   3. Load from vault files (Intelligence/Chats/) — the source of truth
-   *
-   * After each migration step the stale source is cleaned up.
+   * Load chat sessions at startup, migrating any chats from the old,
+   * vault-visible storage folders used by previous versions (pre-5.1) into
+   * the plugin's own storage folder. Each legacy folder is checked once;
+   * migrated files are removed from the vault afterwards.
    */
   async loadChatSessions() {
-    const OLD_HIDDEN_PATH = ".engram/chats";
-    if (this.settings.chatHistoryPath !== OLD_HIDDEN_PATH) {
-      const moved = await this.chatHistoryStore.migrateFrom(OLD_HIDDEN_PATH);
-      if (moved > 0) {
-        new import_obsidian18.Notice(`\u{1F9E0} Engram: Moved ${moved} chat(s) to ${this.settings.chatHistoryPath}`);
+    await this.migrateLegacyVaultChats();
+    await this.chatService.loadAll();
+  }
+  /** One-time cleanup: move any chats left behind in a visible vault folder into the plugin's own storage. */
+  async migrateLegacyVaultChats() {
+    const LEGACY_PATHS = ["Intelligence/Chats", ".engram/chats"];
+    let migrated = 0;
+    for (const legacyPath of LEGACY_PATHS) {
+      const folder = this.app.vault.getAbstractFileByPath(normalisePath(legacyPath));
+      if (!(folder instanceof import_obsidian17.TFolder))
+        continue;
+      for (const child of [...folder.children]) {
+        if (!(child instanceof import_obsidian17.TFile) || child.extension !== "json")
+          continue;
+        try {
+          const raw = await this.app.vault.read(child);
+          const parsed = JSON.parse(raw);
+          if (parsed && typeof parsed.id === "string" && Array.isArray(parsed.messages) && !await this.chatHistoryStore.exists(parsed.id)) {
+            await this.chatHistoryStore.save(parsed);
+            migrated++;
+          }
+        } catch (e) {
+          console.warn(`[Engram] Skipping unreadable legacy chat file "${child.path}":`, e);
+        }
+        try {
+          await this.app.fileManager.trashFile(child);
+        } catch (e) {
+        }
+      }
+      try {
+        const refreshed = this.app.vault.getAbstractFileByPath(normalisePath(legacyPath));
+        if (refreshed instanceof import_obsidian17.TFolder && refreshed.children.length === 0) {
+          await this.app.fileManager.trashFile(refreshed);
+        }
+      } catch (e) {
       }
     }
-    const vaultSessions = await this.chatHistoryStore.loadAll();
-    const vaultIds = new Set(vaultSessions.map((s) => s.id));
-    const data = this.dataStore.get();
-    const rawLegacy = data == null ? void 0 : data.chatSessions;
-    const legacySessions = Array.isArray(rawLegacy) ? rawLegacy.filter((s) => !!s && typeof s === "object" && typeof s.id === "string" && Array.isArray(s.messages)).map((s) => ({
-      schemaVersion: 1,
-      id: s.id,
-      title: typeof s.title === "string" && s.title.trim() ? s.title : "New chat",
-      createdAt: typeof s.createdAt === "number" ? s.createdAt : Date.now(),
-      updatedAt: typeof s.updatedAt === "number" ? s.updatedAt : Date.now(),
-      messages: s.messages
-    })) : [];
-    const toMigrate = legacySessions.filter((s) => !vaultIds.has(s.id));
-    if (toMigrate.length > 0) {
-      for (const session of toMigrate) {
-        await this.chatHistoryStore.save(session);
-      }
-      await this.dataStore.update((d) => {
-        delete d.chatSessions;
-      });
+    if (migrated > 0) {
+      new import_obsidian17.Notice(`Engram: moved ${migrated} chat(s) out of the vault into the plugin's own storage.`);
     }
-    const merged = [...vaultSessions, ...toMigrate];
-    this.chatService.sessions = merged.sort((a, b) => b.updatedAt - a.updatedAt);
   }
   /**
-   * Upsert a session in memory and schedule a debounced write to its vault file.
+   * Upsert a session in memory and schedule a debounced write to its storage file.
    * Empty sessions (no messages) are kept in memory for the UI but have no file.
    */
   upsertChatSession(session) {
     this.chatService.upsert(session);
   }
-  /** Delete a session from memory and permanently remove its vault file. */
+  /** Delete a session from memory and permanently remove its storage file. */
   deleteChatSession(id) {
     this.chatService.remove(id);
   }
@@ -103035,26 +102340,6 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
   flushAllChats() {
     return this.chatService.flushAll();
   }
-  /**
-   * Re-import sessions from vault files. Sessions with unsaved local changes and
-   * empty chats that are open in a view are kept.
-   */
-  async syncChatsFromVault() {
-    const count = await this.chatService.syncFromVault();
-    new import_obsidian18.Notice(`\u{1F9E0} Engram: ${count} chat session(s) loaded from vault`);
-  }
-  /** Ids of the chat sessions currently displayed in open Engram views. */
-  getOpenChatSessionIds() {
-    const ids = /* @__PURE__ */ new Set();
-    for (const leaf of this.app.workspace.getLeavesOfType(ENGRAM_VIEW_TYPE)) {
-      if (leaf.view instanceof ChatView) {
-        const id = leaf.view.getActiveSessionId();
-        if (id)
-          ids.add(id);
-      }
-    }
-    return ids;
-  }
   // ── Services ─────────────────────────────────────────────────────────────────
   initServices() {
     var _a2;
@@ -103063,19 +102348,13 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     this.providerFactory = new ProviderFactory(this.settings);
     this.toolExecutor = new ToolExecutor(this.app, this.indexer, this.settings, this.embeddingIndex);
     const pluginDir = (_a2 = this.manifest.dir) != null ? _a2 : `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
-    this.memoryManager = new MemoryManager(
-      this.app,
-      this.settings.memoryPath,
-      this.dataStore,
-      `${pluginDir}/memory-backups`
-    );
+    this.memoryManager = new MemoryManager(this.app, `${pluginDir}/Memory.md`);
     this.toolExecutor.setMemoryManager(this.memoryManager);
     this.contextBuilder = new ContextBuilder(
       this.app,
       this.settings,
       this.indexer,
-      this.memoryManager,
-      this.embeddingIndex
+      this.memoryManager
     );
     this.memoryExtractor = new MemoryExtractor(this.providerFactory, this.memoryManager);
   }
@@ -103103,19 +102382,16 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     });
   }
   async rebuildIndex() {
-    new import_obsidian18.Notice("\u{1F9E0} Engram: Re-indexing vault\u2026");
+    new import_obsidian17.Notice("Engram: Re-indexing vault\u2026");
     await this.indexer.build(null);
     await this.persistIndex();
-    new import_obsidian18.Notice(`\u{1F9E0} Engram: ${this.indexer.noteCount} notes indexed`);
+    new import_obsidian17.Notice(`Engram: ${this.indexer.noteCount} notes indexed`);
   }
   // ── Vault Events ──────────────────────────────────────────────────────────────
   registerVaultEvents() {
     this.registerEvent(
       this.app.vault.on("create", async (file) => {
-        if (!(file instanceof import_obsidian18.TFile))
-          return;
-        this.memoryManager.onVaultCreate(file.path);
-        if (await this.chatService.onFileChanged(file))
+        if (!(file instanceof import_obsidian17.TFile))
           return;
         if (file.extension === "md") {
           await this.indexer.updateFile(file);
@@ -103125,9 +102401,7 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("modify", async (file) => {
-        if (!(file instanceof import_obsidian18.TFile))
-          return;
-        if (await this.chatService.onFileChanged(file))
+        if (!(file instanceof import_obsidian17.TFile))
           return;
         if (file.extension === "md") {
           await this.indexer.updateFile(file);
@@ -103137,9 +102411,7 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("delete", (file) => {
-        if (!(file instanceof import_obsidian18.TFile))
-          return;
-        if (this.chatService.onFileDeleted(file.path))
+        if (!(file instanceof import_obsidian17.TFile))
           return;
         if (file.extension === "md") {
           this.indexer.removeFile(file.path);
@@ -103150,7 +102422,7 @@ var EngramPlugin = class extends import_obsidian18.Plugin {
     );
     this.registerEvent(
       this.app.vault.on("rename", async (file, oldPath) => {
-        if (file instanceof import_obsidian18.TFile && file.extension === "md") {
+        if (file instanceof import_obsidian17.TFile && file.extension === "md") {
           await this.indexer.renameFile(file, oldPath);
           this.embeddingIndex.renameFile(oldPath, file.path, file.stat.mtime);
           this.schedulePersist();

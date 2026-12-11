@@ -5,6 +5,9 @@ import { ToolExecutor } from '../src/tools';
 import { DEFAULT_SETTINGS } from '../src/settings';
 import type { EngramSettings } from '../src/types';
 
+/** Where the memory file lives: in the plugin folder, next to the chats folder. */
+export const MEMORY_PATH = '.obsidian/plugins/engram-chat/Memory.md';
+
 export const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
 
 export function makeSettings(over: Partial<EngramSettings> = {}): EngramSettings {
@@ -37,6 +40,8 @@ export function makeIndexerStub() {
 export async function makeEnv(opts: {
   settings?: Partial<EngramSettings>;
   files?: Record<string, string>;
+  /** Content of the memory file (it lives outside the vault index). */
+  memory?: string;
   folders?: string[];
   ready?: boolean;
 } = {}) {
@@ -59,7 +64,8 @@ export async function makeEnv(opts: {
     await app.vault.create(path, content);
   }
 
-  const mm = new MemoryManager(app as any, settings.memoryPath, store, '.obsidian/plugins/engram-chat/memory-backups');
+  if (opts.memory !== undefined) await app.vault.adapter.write(MEMORY_PATH, opts.memory);
+  const mm = new MemoryManager(app as any, MEMORY_PATH);
   if (opts.ready !== false) mm.markReady();
   const tools = new ToolExecutor(app as any, makeIndexerStub(), settings);
   tools.setMemoryManager(mm);
@@ -67,5 +73,6 @@ export async function makeEnv(opts: {
     const f = app.vault.getAbstractFileByPath(p);
     return f instanceof TFile ? app.vault.read(f) : null;
   };
-  return { app, settings, store, mm, tools, read };
+  const readMemory = async () => (await app.vault.adapter.exists(MEMORY_PATH) ? app.vault.adapter.read(MEMORY_PATH) : null);
+  return { app, settings, store, mm, tools, read, readMemory };
 }

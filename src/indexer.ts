@@ -12,18 +12,6 @@ interface VaultIndex {
 const INDEX_VERSION = 2;
 const LRU_MAX = 100; // max full-content entries to keep in memory
 
-/** Simple glob → regex (supports * and **) */
-function globToRegex(pattern: string): RegExp {
-  const normalized = pattern.replace(/\\/g, '/');
-  const escaped = normalized
-    .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-    .replace(/\?/g, '.')
-    .replace(/\*\*/g, '<<<DOUBLESTAR>>>')
-    .replace(/\*/g, '[^/]*')
-    .replace(/<<<DOUBLESTAR>>>/g, '.*');
-  return new RegExp(`^(?:${escaped}|${escaped}/.*)$`, 'i');
-}
-
 /** Lightweight LRU cache for note full-text content */
 class LRUCache<K, V> {
   private map = new Map<K, V>();
@@ -58,7 +46,6 @@ class LRUCache<K, V> {
 export class VaultIndexer {
   private index: VaultIndex = { version: INDEX_VERSION, buildTime: 0, notes: {} };
   private contentCache = new LRUCache<string, string>(LRU_MAX);
-  private excludeRegexes: RegExp[] = [];
   private ready = false;
   private _lastUpdated = Date.now();
 
@@ -67,9 +54,7 @@ export class VaultIndexer {
   private _vaultMapCache: string | null = null;
   private _vaultMapNoteCount: number | null = null;
 
-  constructor(private app: App, private settings: EngramSettings) {
-    this.rebuildExcludeRegexes();
-  }
+  constructor(private app: App, private settings: EngramSettings) {}
 
   // ── Public API ────────────────────────────────────────────────────────────
 
@@ -107,7 +92,6 @@ export class VaultIndexer {
   async build(savedData?: unknown): Promise<void> {
     // Cast the unknown saved data so we can safely access its fields
     const saved = savedData as VaultIndex | null | undefined;
-    this.rebuildExcludeRegexes();
 
     const files = this.app.vault.getMarkdownFiles();
     let needsRebuild = !saved || saved.version !== INDEX_VERSION;
@@ -208,11 +192,10 @@ export class VaultIndexer {
     return this.index;
   }
 
-  /** Update settings (e.g. exclusion patterns changed) */
+  /** Update settings (e.g. scope rules changed) */
   updateSettings(settings: EngramSettings): void {
     this.settings = settings;
-    this.rebuildExcludeRegexes();
-    
+
     // Clean memory index of any now-excluded notes
     for (const path of Object.keys(this.index.notes)) {
       if (this.isExcluded(path)) {
@@ -433,16 +416,7 @@ export class VaultIndexer {
   // ── Private Helpers ───────────────────────────────────────────────────────
 
   private isExcluded(path: string): boolean {
-    if (!isPathAllowed(path, this.settings)) return true;
-    if (this.excludeRegexes && this.excludeRegexes.length > 0) {
-      const normPath = path.replace(/\\/g, '/');
-      return this.excludeRegexes.some(rx => rx.test(normPath));
-    }
-    return false;
-  }
-
-  private rebuildExcludeRegexes(): void {
-    this.excludeRegexes = this.settings.excludePatterns.map(globToRegex);
+    return !isPathAllowed(path, this.settings);
   }
 
   /** Invalidate computed caches that depend on index state. */

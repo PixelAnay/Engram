@@ -1,4 +1,4 @@
-import { Plugin, WorkspaceLeaf, TFile, Notice } from 'obsidian';
+import { Plugin, WorkspaceLeaf, TFile, TFolder, Notice } from 'obsidian';
 import { ENGRAM_VIEW_TYPE, ChatView } from './ChatView';
 import { VaultIndexer } from './indexer';
 import { EmbeddingIndex } from './embeddings';
@@ -10,12 +10,11 @@ import { ProviderFactory } from './providers/ProviderFactory';
 import { EngramSettingTab, DEFAULT_SETTINGS } from './settings';
 import { ChatHistoryStore } from './chat/ChatHistoryStore';
 import { ChatSessionService } from './chat/ChatSessionService';
-import { OwnOpTracker } from './chat/OwnOpTracker';
 import { PluginDataStore } from './storage/PluginDataStore';
 import { scopeSignature, providerSignature } from './utils/settingsSignature';
-import { setConfigDir } from './utils/pathUtils';
+import { setConfigDir, normalisePath } from './utils/pathUtils';
 import { migrateSettings } from './utils/settingsMigration';
-import { showBackupPicker } from './ui/BackupPickerModal';
+import { showMemoryEditor } from './ui/MemoryEditorModal';
 import { showConfirmDialog } from './ui/ConfirmDialog';
 import type { ChatSession, EngramSettings } from './types';
 import type { EmbeddingIndexData } from './embeddings';
@@ -41,11 +40,12 @@ export default class EngramPlugin extends Plugin {
   }
 
   private resolveChatsReady!: () => void;
-  private chatOwnOps = new OwnOpTracker();
 
   private indexRebuildTimer: number | null = null;
   private scopeRebuildTimer: number | null = null;
   private pendingMigrationMessages: string[] = [];
+  /** Vault path of the memory file from before it moved into the plugin folder ('' if none). */
+  private legacyMemoryPath = '';
   private lastScopeSig = '';
   private lastProviderSig = '';
   // ── Lifecycle ───────────────────────────────────────────────────────────────
@@ -54,14 +54,11 @@ export default class EngramPlugin extends Plugin {
     await this.loadSettings();
     setConfigDir(this.app.vault.configDir);
 
-    // Vault-backed chat store. Nothing touches the vault until the layout is ready.
-    this.chatHistoryStore = new ChatHistoryStore(
-      this.app,
-      this.settings.chatHistoryPath,
-      this.chatOwnOps
-    );
-    this.chatService = new ChatSessionService(this.chatHistoryStore, this.chatOwnOps, {
-      getActiveSessionIds: () => this.getOpenChatSessionIds(),
+    // Chat store lives inside the plugin's own data folder, never in a visible
+    // vault folder. Nothing touches it until the layout is ready.
+    const pluginDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
+    this.chatHistoryStore = new ChatHistoryStore(this.app, `${pluginDir}/chats`);
+    this.chatService = new ChatSessionService(this.chatHistoryStore, {
       onChanged: () => this.notifyChatViewsSessionsChanged(),
     });
 
@@ -100,20 +97,8 @@ export default class EngramPlugin extends Plugin {
 
     this.addCommand({
       id: 'engram-open-memory',
-      name: 'Open memory file',
+      name: 'Open memory',
       callback: () => this.openMemoryFile(),
-    });
-
-    this.addCommand({
-      id: 'engram-restore-memory',
-      name: 'Restore memory from backup',
-      callback: () => this.restoreMemoryFromBackup(),
-    });
-
-    this.addCommand({
-      id: 'engram-sync-chats',
-      name: 'Sync chat history from vault',
-      callback: () => this.syncChatsFromVault(),
     });
 
     // Settings tab
@@ -124,6 +109,7 @@ export default class EngramPlugin extends Plugin {
   /** Runs once, after the workspace layout (and with it the vault) is ready. */
   private async onLayoutReadyInit(): Promise<void> {
     this.memoryManager.markReady();
+    await this.migrateLegacyMemory();
     for (const message of this.pendingMigrationMessages) new Notice(message, 15000);
     this.pendingMigrationMessages = [];
 
@@ -155,6 +141,9 @@ export default class EngramPlugin extends Plugin {
   async loadSettings(): Promise<void> {
     await this.dataStore.load();
     const data = this.dataStore.get();
+    // Before the old setting is dropped: where the memory file used to live in the vault
+    const storedMemoryPath = (data?.settings as { memoryPath?: unknown } | undefined)?.memoryPath;
+    this.legacyMemoryPath = typeof storedMemoryPath === 'string' ? storedMemoryPath.trim() : '';
     const migration = migrateSettings(data?.settings, DEFAULT_SETTINGS);
     this.settings = migration.settings;
     this.pendingMigrationMessages = migration.messages;
@@ -175,10 +164,6 @@ export default class EngramPlugin extends Plugin {
     this.toolExecutor?.updateSettings(this.settings);
     this.contextBuilder?.updateSettings(this.settings);
     this.indexer?.updateSettings(this.settings);
-    this.memoryManager?.updateConfig(this.settings.memoryPath);
-
-    // The chat history folder is changed only through changeChatHistoryPath
-    // (commit on blur, confirm, move existing chats). Nothing here touches it.
 
     // Rebuild the index only when scope/exclusion rules changed (debounced)
     const scopeSig = scopeSignature(this.settings);
@@ -210,142 +195,133 @@ export default class EngramPlugin extends Plugin {
     }, 2000);
   }
 
-  // ── Connection test (called from settings UI) ────────────────────────────────
+  // ── Model list (called from settings UI) ─────────────────────────────────────
 
-  async testConnection(): Promise<string> {
-    try {
-      this.providerFactory.updateSettings(this.settings);
-      const model = await this.providerFactory.healthCheck();
-      return `✅ Connected — model: ${model}`;
-    } catch (e) {
-      return `❌ ${(e as Error).message}`;
-    }
+  /**
+   * Fetch the chat models offered by the provider as currently configured,
+   * including edits not yet saved. Doubles as the connection test.
+   */
+  async listModels(): Promise<string[]> {
+    this.providerFactory.updateSettings(this.settings);
+    return this.providerFactory.listModels();
   }
 
   // ── Memory helpers ───────────────────────────────────────────────────────────
 
-  async openMemoryFile(): Promise<void> {
-    await this.memoryManager.openInEditor();
-  }
+  /**
+   * One-time move: copy the memory file from its old place in the vault into the
+   * plugin folder, and add any facts that were queued while it was missing. The
+   * old vault file is left untouched.
+   */
+  private async migrateLegacyMemory(): Promise<void> {
+    const legacy = this.legacyMemoryPath;
+    this.legacyMemoryPath = '';
+    try {
+      const adapter = this.app.vault.adapter;
+      if (legacy && !(await adapter.exists(this.memoryManager.path))) {
+        const file = this.app.vault.getAbstractFileByPath(normalisePath(legacy));
+        if (file instanceof TFile) {
+          const res = await this.memoryManager.saveRaw(await this.app.vault.read(file));
+          if (res.ok) {
+            new Notice(
+              `Engram: your memory was copied from "${legacy}" into the plugin folder. ` +
+              'The old file in your vault is untouched; you can delete it.',
+              15000
+            );
+          }
+        }
+      }
 
-  /** Pick a local backup and put it back as the memory file (current content is backed up first). */
-  async restoreMemoryFromBackup(): Promise<void> {
-    const backups = await this.memoryManager.describeBackups();
-    if (backups.length === 0) {
-      new Notice('🧠 Engram: no memory backups exist yet.');
-      return;
+      const data = this.dataStore.get();
+      const queued = Array.isArray(data.pendingMemoryFacts) ? (data.pendingMemoryFacts as string[]) : [];
+      if (queued.length > 0) await this.memoryManager.add(queued);
+      if ('pendingMemoryFacts' in data || 'memoryState' in data) {
+        await this.dataStore.update(d => { delete d.pendingMemoryFacts; delete d.memoryState; });
+      }
+    } catch (e) {
+      console.warn('[Engram] Could not move the memory file:', e);
     }
-    const picked = await showBackupPicker(
-      this.app,
-      backups.map(b => ({
-        path: b.path,
-        label: `${b.timestamp ? new Date(b.timestamp).toLocaleString() : b.name} · ${b.entryCount} memories`,
-      }))
-    );
-    if (!picked) return;
-
-    const ok = await showConfirmDialog(this.app, {
-      title: 'Restore memory?',
-      message: 'Replace the current memory file with this backup? The current content is backed up first.',
-      confirmLabel: 'Restore',
-      cancelLabel: 'Cancel',
-      danger: true,
-    });
-    if (!ok) return;
-
-    const result = await this.memoryManager.restoreBackup(picked);
-    new Notice(result.ok
-      ? '🧠 Engram: memory restored from backup.'
-      : `🧠 Engram: restore failed: ${result.message ?? result.reason}`);
   }
 
-  /** Remove every memory entry (free text in the file stays). Asks first; a backup is taken. */
+  /** Show the memory in an editor. The file is in the plugin folder, so it cannot open as a note. */
+  async openMemoryFile(): Promise<void> {
+    await showMemoryEditor(this.app, this.memoryManager);
+  }
+
+  /** Remove every memory entry (free text in the file stays). Asks first. */
   async clearAllMemory(): Promise<void> {
     const ok = await showConfirmDialog(this.app, {
       title: 'Clear all memory?',
-      message: 'This removes every memory entry from the memory file. Your own notes in that file stay, and a backup is saved so you can restore it.',
+      message: 'This removes every memory entry. Your own text in the memory stays. This cannot be undone.',
       confirmLabel: 'Clear all',
       cancelLabel: 'Cancel',
       danger: true,
     });
     if (!ok) return;
     const result = await this.memoryManager.clearAll();
-    if (result.ok) new Notice('🧠 Engram: memory cleared (backup saved).');
-    else if (result.reason === 'missing_file') new Notice('🧠 Engram: the memory file is missing, nothing to clear.');
-    else new Notice(`🧠 Engram: could not clear memory: ${result.message ?? result.reason}`);
+    if (result.ok) new Notice('Engram: memory cleared.');
+    else new Notice(`Engram: could not clear memory: ${result.message ?? result.reason}`);
   }
 
   // ── Chat Sessions ────────────────────────────────────────────────────────────
 
   /**
-   * Load chat sessions at startup.
-   *
-   * Migration priority (in order):
-   *   1. One-time folder migration: .engram/chats → Intelligence/Chats (v5.0.47 → v5.0.49)
-   *   2. One-time data.json migration: legacy chatSessions key → vault files (pre-v5.0.47)
-   *   3. Load from vault files (Intelligence/Chats/) — the source of truth
-   *
-   * After each migration step the stale source is cleaned up.
+   * Load chat sessions at startup, migrating any chats from the old,
+   * vault-visible storage folders used by previous versions (pre-5.1) into
+   * the plugin's own storage folder. Each legacy folder is checked once;
+   * migrated files are removed from the vault afterwards.
    */
   async loadChatSessions(): Promise<void> {
-    // 0. One-time folder migration: .engram/chats → current path (Intelligence/Chats)
-    //    Runs only if the old hidden folder still exists.
-    const OLD_HIDDEN_PATH = '.engram/chats';
-    if (this.settings.chatHistoryPath !== OLD_HIDDEN_PATH) {
-      const moved = await this.chatHistoryStore.migrateFrom(OLD_HIDDEN_PATH);
-      if (moved > 0) {
-        new Notice(`🧠 Engram: Moved ${moved} chat(s) to ${this.settings.chatHistoryPath}`);
-      }
-    }
+    await this.migrateLegacyVaultChats();
+    await this.chatService.loadAll();
+  }
 
-    // 1. Load from vault files
-    const vaultSessions = await this.chatHistoryStore.loadAll();
-    const vaultIds = new Set(vaultSessions.map(s => s.id));
+  /** One-time cleanup: move any chats left behind in a visible vault folder into the plugin's own storage. */
+  private async migrateLegacyVaultChats(): Promise<void> {
+    const LEGACY_PATHS = ['Intelligence/Chats', '.engram/chats'];
+    let migrated = 0;
 
-    // 2. Load legacy sessions from data.json (backward compat / migration)
-    const data = this.dataStore.get();
-    const rawLegacy: unknown = data?.chatSessions;
-    const legacySessions: ChatSession[] = Array.isArray(rawLegacy)
-      ? (rawLegacy as unknown[])
-          .filter((s): s is Record<string, unknown> =>
-            !!s && typeof s === 'object' &&
-            typeof (s as Record<string, unknown>).id === 'string' &&
-            Array.isArray((s as Record<string, unknown>).messages))
-          .map((s): ChatSession => ({
-            schemaVersion: 1,
-            id: s.id as string,
-            title: typeof s.title === 'string' && s.title.trim() ? s.title : 'New chat',
-            createdAt: typeof s.createdAt === 'number' ? s.createdAt : Date.now(),
-            updatedAt: typeof s.updatedAt === 'number' ? s.updatedAt : Date.now(),
-            messages: s.messages as ChatSession['messages'],
-          }))
-      : [];
+    for (const legacyPath of LEGACY_PATHS) {
+      const folder = this.app.vault.getAbstractFileByPath(normalisePath(legacyPath));
+      if (!(folder instanceof TFolder)) continue;
 
-    // 3. Migrate legacy sessions not yet in vault
-    const toMigrate = legacySessions.filter(s => !vaultIds.has(s.id));
-    if (toMigrate.length > 0) {
-      for (const session of toMigrate) {
-        await this.chatHistoryStore.save(session);
+      for (const child of [...folder.children]) {
+        if (!(child instanceof TFile) || child.extension !== 'json') continue;
+        try {
+          const raw = await this.app.vault.read(child);
+          const parsed = JSON.parse(raw) as { id?: unknown; messages?: unknown };
+          if (parsed && typeof parsed.id === 'string' && Array.isArray(parsed.messages) && !(await this.chatHistoryStore.exists(parsed.id))) {
+            await this.chatHistoryStore.save(parsed as unknown as ChatSession);
+            migrated++;
+          }
+        } catch (e) {
+          console.warn(`[Engram] Skipping unreadable legacy chat file "${child.path}":`, e);
+        }
+        try { await this.app.fileManager.trashFile(child); } catch { /* best effort */ }
       }
 
-      // Remove the now-migrated chatSessions key from data.json
-      await this.dataStore.update(d => { delete d.chatSessions; });
+      try {
+        const refreshed = this.app.vault.getAbstractFileByPath(normalisePath(legacyPath));
+        if (refreshed instanceof TFolder && refreshed.children.length === 0) {
+          await this.app.fileManager.trashFile(refreshed);
+        }
+      } catch { /* best effort */ }
     }
 
-    // 4. Merge and sort all sessions
-    const merged = [...vaultSessions, ...toMigrate];
-    this.chatService.sessions = merged.sort((a, b) => b.updatedAt - a.updatedAt);
+    if (migrated > 0) {
+      new Notice(`Engram: moved ${migrated} chat(s) out of the vault into the plugin's own storage.`);
+    }
   }
 
   /**
-   * Upsert a session in memory and schedule a debounced write to its vault file.
+   * Upsert a session in memory and schedule a debounced write to its storage file.
    * Empty sessions (no messages) are kept in memory for the UI but have no file.
    */
   upsertChatSession(session: ChatSession): void {
     this.chatService.upsert(session);
   }
 
-  /** Delete a session from memory and permanently remove its vault file. */
+  /** Delete a session from memory and permanently remove its storage file. */
   deleteChatSession(id: string): void {
     this.chatService.remove(id);
   }
@@ -360,26 +336,6 @@ export default class EngramPlugin extends Plugin {
     return this.chatService.flushAll();
   }
 
-  /**
-   * Re-import sessions from vault files. Sessions with unsaved local changes and
-   * empty chats that are open in a view are kept.
-   */
-  async syncChatsFromVault(): Promise<void> {
-    const count = await this.chatService.syncFromVault();
-    new Notice(`🧠 Engram: ${count} chat session(s) loaded from vault`);
-  }
-
-  /** Ids of the chat sessions currently displayed in open Engram views. */
-  private getOpenChatSessionIds(): Set<string> {
-    const ids = new Set<string>();
-    for (const leaf of this.app.workspace.getLeavesOfType(ENGRAM_VIEW_TYPE)) {
-      if (leaf.view instanceof ChatView) {
-        const id = leaf.view.getActiveSessionId();
-        if (id) ids.add(id);
-      }
-    }
-    return ids;
-  }
   // ── Services ─────────────────────────────────────────────────────────────────
 
   private initServices(): void {
@@ -388,21 +344,15 @@ export default class EngramPlugin extends Plugin {
     this.providerFactory = new ProviderFactory(this.settings);
     this.toolExecutor = new ToolExecutor(this.app, this.indexer, this.settings, this.embeddingIndex);
     const pluginDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
-    this.memoryManager = new MemoryManager(
-      this.app,
-      this.settings.memoryPath,
-      this.dataStore,
-      `${pluginDir}/memory-backups`
-    );
-    // Wire MemoryManager into ToolExecutor so memory path-guards and
-    // save_memory / delete_memory tools are operational.
+    // Next to the chats folder, inside the plugin's own data folder
+    this.memoryManager = new MemoryManager(this.app, `${pluginDir}/Memory.md`);
+    // Wire MemoryManager into ToolExecutor so the save_memory / update_memory / delete_memory tools work.
     this.toolExecutor.setMemoryManager(this.memoryManager);
     this.contextBuilder = new ContextBuilder(
       this.app,
       this.settings,
       this.indexer,
-      this.memoryManager,
-      this.embeddingIndex
+      this.memoryManager
     );
     this.memoryExtractor = new MemoryExtractor(this.providerFactory, this.memoryManager);
   }
@@ -435,10 +385,10 @@ export default class EngramPlugin extends Plugin {
   }
 
   private async rebuildIndex(): Promise<void> {
-    new Notice('🧠 Engram: Re-indexing vault…');
+    new Notice('Engram: Re-indexing vault…');
     await this.indexer.build(null);
     await this.persistIndex();
-    new Notice(`🧠 Engram: ${this.indexer.noteCount} notes indexed`);
+    new Notice(`Engram: ${this.indexer.noteCount} notes indexed`);
   }
 
   // ── Vault Events ──────────────────────────────────────────────────────────────
@@ -447,13 +397,6 @@ export default class EngramPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on('create', async file => {
         if (!(file instanceof TFile)) return;
-
-        // The memory file (re)appeared, e.g. delivered by sync: flush queued facts
-        this.memoryManager.onVaultCreate(file.path);
-
-        // Chat sync: a new chat file arrived (e.g. from external vault sync).
-        // Events caused by our own writes are ignored inside the service.
-        if (await this.chatService.onFileChanged(file)) return;
 
         if (file.extension === 'md') {
           await this.indexer.updateFile(file);
@@ -466,9 +409,6 @@ export default class EngramPlugin extends Plugin {
       this.app.vault.on('modify', async file => {
         if (!(file instanceof TFile)) return;
 
-        // Chat sync: a chat file was modified externally
-        if (await this.chatService.onFileChanged(file)) return;
-
         if (file.extension === 'md') {
           await this.indexer.updateFile(file);
           this.schedulePersist();
@@ -479,9 +419,6 @@ export default class EngramPlugin extends Plugin {
     this.registerEvent(
       this.app.vault.on('delete', file => {
         if (!(file instanceof TFile)) return;
-
-        // Chat sync: a chat file was deleted externally (our own deletes are ignored)
-        if (this.chatService.onFileDeleted(file.path)) return;
 
         if (file.extension === 'md') {
           this.indexer.removeFile(file.path);

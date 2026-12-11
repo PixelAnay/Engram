@@ -18,6 +18,8 @@ import type { AIProvider, StreamOptions, ProviderStatus } from './types';
 import type { ChatMessage, StreamChunk, ToolCall } from '../types';
 import { requestUrl } from 'obsidian';
 import { sanitizeForApi } from './sanitize';
+import { normalizeModelIds, describeHttpError } from './modelList';
+import { STREAMING_BLOCKED_NOTICE } from './constants';
 
 const ANTHROPIC_VERSION = '2023-06-01';
 const DEFAULT_MAX_TOKENS = 4096;
@@ -110,6 +112,8 @@ export class AnthropicProvider implements AIProvider {
 
   private baseUrl: string;
   private apiKey: string;
+  /** Set once the browser has blocked streaming but a plain request got through. */
+  private streamingBlocked = false;
 
   constructor(baseUrl: string, apiKey: string) {
     this.baseUrl = baseUrl.replace(/\/$/, '');
@@ -144,18 +148,34 @@ export class AnthropicProvider implements AIProvider {
   }
 
   async listModels(): Promise<string[]> {
-    // Anthropic doesn't expose a /models endpoint — return known models
-    return [
-      'claude-fable-5',
-      'claude-mythos-5',
-      'claude-opus-4-8',
-      'claude-opus-4-5',
-      'claude-sonnet-4-5',
-      'claude-haiku-4-5',
-      'claude-3-5-sonnet-20241022',
-      'claude-3-5-haiku-20241022',
-      'claude-3-opus-20240229',
-    ];
+    const ids: unknown[] = [];
+    let afterId = '';
+    // Pages of up to 1000; a handful of pages is far more than Anthropic offers
+    for (let page = 0; page < 5; page++) {
+      const query = `limit=1000${afterId ? `&after_id=${encodeURIComponent(afterId)}` : ''}`;
+      let res;
+      try {
+        res = await requestUrl({
+          url: `${this.baseUrl}/v1/models?${query}`,
+          method: 'GET',
+          headers: this.headers(),
+          throw: false,
+        });
+      } catch (e) {
+        throw new Error(`Could not reach ${this.baseUrl}: ${(e as Error).message}`);
+      }
+      let json: unknown = null;
+      try { json = res.json; } catch { /* non-JSON body */ }
+      if (res.status !== 200) throw new Error(describeHttpError(res.status, json));
+
+      const body = json as { data?: Array<{ id?: unknown }>; has_more?: boolean; last_id?: string } | null;
+      const data = body?.data;
+      if (!body || !Array.isArray(data)) throw new Error('Anthropic did not return a model list.');
+      ids.push(...data.map(m => m?.id));
+      if (!body.has_more || !body.last_id) break;
+      afterId = body.last_id;
+    }
+    return normalizeModelIds(ids);
   }
 
   // ── Stream ──────────────────────────────────────────────────────────────────
@@ -166,7 +186,7 @@ export class AnthropicProvider implements AIProvider {
     onChunk: (chunk: StreamChunk) => void
   ): Promise<{ toolCalls: ToolCall[]; text: string; finishReason: string | null }> {
     // Drop empty assistant turns, unanswered tool calls and UI-only fields first
-    messages = sanitizeForApi(messages, options.toolCallingMode);
+    messages = sanitizeForApi(messages);
 
     // Extract system message
     const systemMsg = messages.find(m => m.role === 'system');
@@ -186,8 +206,6 @@ export class AnthropicProvider implements AIProvider {
       model: options.model || 'claude-sonnet-4-5',
       max_tokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
       stream: true,
-      // Anthropic accepts 0..1 only (other providers allow up to 2)
-      temperature: Math.max(0, Math.min(1, options.temperature)),
       messages: anthropicMessages,
     };
 
@@ -196,6 +214,10 @@ export class AnthropicProvider implements AIProvider {
       body.tools = tools;
       body.tool_choice = { type: 'auto' };
     }
+
+    // The browser's fetch is subject to CORS; requestUrl is not. Once fetch has
+    // been blocked for this server, go straight to the plain request.
+    if (this.streamingBlocked) return this.completeWithoutStreaming(body, options, onChunk);
 
     let response: Response;
     try {
@@ -213,9 +235,8 @@ export class AnthropicProvider implements AIProvider {
         onChunk({ type: 'done' });
         return { toolCalls: [], text: '', finishReason: 'abort' };
       }
-      const msg = `Connection failed: ${(e as Error).message}`;
-      onChunk({ type: 'error', error: msg });
-      return { toolCalls: [], text: '', finishReason: 'error' };
+      // "Failed to fetch" is what a CORS block looks like. Retry without streaming.
+      return this.completeWithoutStreaming(body, options, onChunk);
     }
 
     if (!response.ok) {
@@ -331,6 +352,64 @@ export class AnthropicProvider implements AIProvider {
     if (hasToolCalls) finishReason = 'tool_calls';
 
     return { toolCalls, text: assistantText, finishReason };
+  }
+
+  // ── Non-streaming fallback ──────────────────────────────────────────────────
+
+  /**
+   * Same request through Obsidian's requestUrl, which ignores CORS. The whole
+   * reply arrives at once instead of token by token.
+   */
+  private async completeWithoutStreaming(
+    body: Record<string, unknown>,
+    options: StreamOptions,
+    onChunk: (chunk: StreamChunk) => void
+  ): Promise<{ toolCalls: ToolCall[]; text: string; finishReason: string | null }> {
+    let res;
+    try {
+      res = await requestUrl({
+        url: `${this.baseUrl}/v1/messages`,
+        method: 'POST',
+        headers: this.headers(),
+        body: JSON.stringify({ ...body, stream: false }),
+        throw: false,
+      });
+    } catch (e) {
+      onChunk({ type: 'error', error: `Connection failed: ${(e as Error).message}` });
+      return { toolCalls: [], text: '', finishReason: 'error' };
+    }
+
+    if (options.signal?.aborted) {
+      onChunk({ type: 'done' });
+      return { toolCalls: [], text: '', finishReason: 'abort' };
+    }
+    if (res.status < 200 || res.status >= 300) {
+      onChunk({ type: 'error', error: `Anthropic error ${res.status}: ${(res.text ?? '').slice(0, 300)}` });
+      return { toolCalls: [], text: '', finishReason: 'error' };
+    }
+
+    let json: { content?: AnthropicContentBlock[]; stop_reason?: string } | null = null;
+    try { json = res.json; } catch { /* non-JSON body */ }
+    if (!json || !Array.isArray(json.content)) {
+      onChunk({ type: 'error', error: 'The server returned a reply in an unexpected format.' });
+      return { toolCalls: [], text: '', finishReason: 'error' };
+    }
+
+    this.streamingBlocked = true;
+    onChunk({ type: 'notice', content: STREAMING_BLOCKED_NOTICE });
+
+    const text = json.content.filter(b => b.type === 'text').map(b => b.text ?? '').join('');
+    if (text) onChunk({ type: 'token', content: text });
+
+    const toolCalls: ToolCall[] = json.content
+      .filter(b => b.type === 'tool_use' && b.name)
+      .map(b => ({
+        id: b.id || `call_${Date.now()}_${Math.random().toString(36).slice(2)}`,
+        type: 'function' as const,
+        function: { name: b.name!, arguments: JSON.stringify(b.input ?? {}) },
+      }));
+
+    return { toolCalls, text, finishReason: toolCalls.length > 0 ? 'tool_calls' : json.stop_reason ?? 'end_turn' };
   }
 
   // ── Message conversion ───────────────────────────────────────────────────────

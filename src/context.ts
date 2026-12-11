@@ -13,20 +13,19 @@
  * Note: Full note content is NOT pre-loaded. The AI reads notes via tools.
  */
 
-import { type App, TFile, Notice } from 'obsidian';
+import { type App, Notice } from 'obsidian';
 import type { ChatMessage, EngramSettings } from './types';
 import type { VaultIndexer } from './indexer';
 import type { MemoryManager, ParsedMemory } from './memory/MemoryManager';
 import { removeAllEntries } from './memory/memoryFormat';
-import type { EmbeddingIndex } from './embeddings';
 import { estimateTokens } from './utils/tokenEstimator';
+import { CONTEXT_WINDOW_TOKENS, MAX_RECENT_MESSAGES } from './constants';
 
 export class ContextBuilder {
   private app: App;
   private settings: EngramSettings;
   private indexer: VaultIndexer;
   private memoryManager: MemoryManager;
-  private embeddingIndex?: EmbeddingIndex;
 
   // Cached vault map (invalidated when note count changes)
   private _cachedVaultMap: string | null = null;
@@ -39,14 +38,12 @@ export class ContextBuilder {
     app: App,
     settings: EngramSettings,
     indexer: VaultIndexer,
-    memoryManager: MemoryManager,
-    embeddingIndex?: EmbeddingIndex
+    memoryManager: MemoryManager
   ) {
     this.app = app;
     this.settings = settings;
     this.indexer = indexer;
     this.memoryManager = memoryManager;
-    this.embeddingIndex = embeddingIndex;
   }
 
   updateSettings(settings: EngramSettings): void {
@@ -74,10 +71,8 @@ export class ContextBuilder {
 
     let systemContent = activePersona?.systemPrompt ?? 'You are a helpful AI assistant.';
 
-    // Add vault context header if vault access is on
-    const vaultAccessEnabled = this.settings.editPermission !== 'read_only'
-      || this.settings.autoInjectNotes > 0
-      || this.settings.toolCallingMode !== 'disabled';
+    // Vault tools (read, and edit where permitted) are always available
+    const vaultAccessEnabled = true;
 
     if (vaultAccessEnabled) {
       systemContent += `\n\n## Vault Access
@@ -117,13 +112,11 @@ ${memory}
       }
       // ── Memory storage & lookup rules ──────────────────────────────────────
       // Enforced at the tool level too, but stated here to align AI behaviour.
-      // Omitted when tools are disabled: the model has no memory tools to call.
-      if (this.settings.toolCallingMode !== 'disabled') systemContent += `\n\n## Memory Rules — READ CAREFULLY
+      systemContent += `\n\n## Memory Rules — READ CAREFULLY
 
 **Storage rules (STRICT):**
-- The file "${this.settings.memoryPath}" is the ONE AND ONLY place where personal facts about the user are stored.
+- Your memory is the ONE AND ONLY place where personal facts about the user are stored. It is not part of the vault.
 - NEVER save a memory to any other note, folder, or file — not even temporarily.
-- NEVER use edit_note, create_note, append_to_note, delete_note, move_note, rename_note, or any other file tool on the memory file path.
 - To save a new memory: call save_memory(fact). To change an existing entry: call update_memory(id, fact). To delete a specific entry: call delete_memory(id).
 - If a fact the user mentions replaces an older one (e.g. they moved house), use update_memory on the old entry instead of adding a contradicting one.
 - If the user asks you to "remember" something, always use save_memory(). Never write it elsewhere.
@@ -136,10 +129,8 @@ ${memory}
 
 **Lookup rules (EFFICIENT):**
 - Memory is reloaded fresh at the start of every message turn, so the block above is always up-to-date as of when this message was sent.
-- If you use read_note on the memory file, note that it is already injected above. Re-reading is usually unnecessary unless you just performed a save_memory() and need to verify the state.
 - If the user asks about their preferences, past facts, or anything personal, check the memory block above BEFORE calling any search tool.
-- Only call search_vault or read_note if the answer is genuinely not in the memory block above.
-- Do NOT call read_note on "${this.settings.memoryPath}" unless you specifically need content that may have changed since the start of this turn.`;
+- Only call search_vault or read_note if the answer is genuinely not in the memory block above.`;
     }
 
     // ── Layer 3: Vault map (paths only) ───────────────────────────────────
@@ -151,50 +142,8 @@ ${vaultMap}`;
       }
     }
 
-    // ── Layer 4: Auto-inject relevant notes (cloud: 0, local: configurable) ──
-    if (this.settings.autoInjectNotes > 0 && userMessage && this.indexer.isReady) {
-      onStatus?.(`Finding relevant notes…`);
-      
-      let relevantPaths: string[] = [];
-      if (this.embeddingIndex && this.embeddingIndex.isReady) {
-        relevantPaths = await this.embeddingIndex.search(userMessage, this.settings.autoInjectNotes);
-      } else {
-        const results = await this.indexer.searchAsync(userMessage, this.settings.autoInjectNotes);
-        relevantPaths = results.map(r => r.path);
-      }
-
-      if (relevantPaths.length > 0) {
-        onAttachedNotes?.(relevantPaths);
-        onStatus?.(`Loading ${relevantPaths.length} note(s)…`);
-        let notesContent = '\n\n## Relevant Notes\n';
-        // Compute tokenBudget based on remaining context window (M-14)
-        const systemTokens = estimateTokens(systemContent);
-        const totalBudget = this.settings.contextWindowTokens;
-        const remainingWindow = Math.floor(totalBudget * 0.7) - systemTokens; // Leave 30% for message history/completion
-        let tokenBudget = Math.min(
-          Math.floor(totalBudget * 0.25),
-          remainingWindow
-        );
-        tokenBudget = Math.max(0, tokenBudget);
-
-        for (const path of relevantPaths) {
-          const file = this.app.vault.getAbstractFileByPath(path);
-          if (!(file instanceof TFile)) continue;
-
-          const content = await this.app.vault.read(file);
-          const noteText = `\n### ${path}\n[VAULT DATA START]\n${content}\n[VAULT DATA END]\n`;
-          const noteTokens = estimateTokens(noteText);
-
-          if (noteTokens > tokenBudget) break;
-          notesContent += noteText;
-          tokenBudget -= noteTokens;
-        }
-
-        if (notesContent.length > 30) {
-          systemContent += notesContent;
-        }
-      }
-    }
+    // ── Layer 4: Auto-inject relevant notes removed — the AI reads notes via
+    // tools on demand instead of a fixed token budget guess.
 
     result.push({ role: 'system', content: systemContent });
     return result;
@@ -202,7 +151,7 @@ ${vaultMap}`;
 
   /**
    * Prepend system message to a message array.
-   * Trims history to maxRecentMessages before the new user message.
+   * Trims history to the most recent messages before the new user message.
    */
   async prependSystemMessage(
     history: ChatMessage[],
@@ -212,9 +161,8 @@ ${vaultMap}`;
   ): Promise<ChatMessage[]> {
     const systemMessages = await this.buildSystemMessage(userMessage, onStatus, onAttachedNotes);
 
-    // Trim history to maxRecentMessages (keep most recent)
-    const maxRecent = this.settings.maxRecentMessages ?? 20;
-    const trimmed = this.getSafeTrimmedHistory(history, maxRecent);
+    // Trim history to the most recent messages (keep most recent)
+    const trimmed = this.getSafeTrimmedHistory(history, MAX_RECENT_MESSAGES);
 
     return [...systemMessages, ...trimmed];
   }
@@ -264,7 +212,7 @@ ${vaultMap}`;
       return this._cachedVaultMap;
     }
 
-    const { scopeMode, scopeFolders, excludePatterns } = this.settings;
+    const { scopeMode, scopeFolders } = this.settings;
     const allPaths: string[] = this.indexer.getAllPaths();
 
     const filtered = allPaths.filter(path => {
@@ -275,31 +223,13 @@ ${vaultMap}`;
       if (scopeMode === 'denylist' && scopeFolders.length > 0) {
         if (scopeFolders.some(f => path.startsWith(f))) return false;
       }
-      // Apply exclude patterns
-      if (excludePatterns.some(p => this.matchesGlob(path, p))) return false;
       return true;
     });
 
-    const maxPaths = Math.max(20, Math.min(500, Math.floor(this.settings.contextWindowTokens * 0.1 / 10)));
+    const maxPaths = Math.max(20, Math.min(500, Math.floor(CONTEXT_WINDOW_TOKENS * 0.1 / 10)));
     this._cachedVaultMap = filtered.slice(0, maxPaths).join('\n') || '';
     // cap at 500 paths
     this._cachedNoteCount = lastUpdate;
     return this._cachedVaultMap;
-  }
-
-  private matchesGlob(path: string, pattern: string): boolean {
-    const normalized = pattern.replace(/\\/g, '/');
-    const escaped = normalized
-      .replace(/[.+^${}()|[\]\\]/g, '\\$&')
-      .replace(/\?/g, '.')
-      .replace(/\*\*/g, '<<<DOUBLESTAR>>>')
-      .replace(/\*/g, '[^/]*')
-      .replace(/<<<DOUBLESTAR>>>/g, '.*');
-    try {
-      const regex = new RegExp(`^(?:${escaped}|${escaped}/.*)$`, 'i');
-      return regex.test(path.replace(/\\/g, '/'));
-    } catch {
-      return false;
-    }
   }
 }

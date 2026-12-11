@@ -52,6 +52,14 @@ export class Plugin {}
 export class PluginSettingTab {}
 export class Setting {}
 export class WorkspaceLeaf {}
+export class AbstractInputSuggest<T> {
+  limit = 100;
+  constructor(_app: unknown, _el: unknown) {}
+  setValue(_v: string): void {}
+  getValue(): string { return ''; }
+  close(): void {}
+  protected getSuggestions(_q: string): T[] { return []; }
+}
 export class MarkdownRenderer {
   static render(): void {}
 }

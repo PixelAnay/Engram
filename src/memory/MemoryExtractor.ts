@@ -1,8 +1,9 @@
 /**
  * memory/MemoryExtractor.ts
  *
- * Uses the active AI provider to silently extract memorable facts
- * from recent conversation turns and save them to memory.md as a flat list.
+ * Uses the active AI provider to propose memorable facts from recent
+ * conversation turns. It only proposes: the user reviews them (/memory) before
+ * anything is saved.
  */
 
 import type { ProviderFactory } from '../providers/ProviderFactory';
@@ -31,29 +32,6 @@ export class MemoryExtractor {
   constructor(providerFactory: ProviderFactory, memoryManager: MemoryManager) {
     this.providerFactory = providerFactory;
     this.memoryManager = memoryManager;
-  }
-
-  /**
-   * Extract and save facts from the last few messages of a conversation.
-   * Runs silently — errors are swallowed so they never disrupt the chat.
-   * Returns the number of facts saved.
-   */
-  async extractAndSave(
-    recentMessages: ChatMessage[],
-    onSaved?: (count: number) => void
-  ): Promise<number> {
-    try {
-      const facts = await this.extractCandidates(recentMessages);
-      if (facts.length === 0) return 0;
-
-      const result = await this.memoryManager.add(facts);
-      if (result.status !== 'saved') return 0;
-      onSaved?.(facts.length);
-      return facts.length;
-    } catch {
-      // Silent failure — memory extraction must never crash the chat
-      return 0;
-    }
   }
 
   /**
@@ -105,7 +83,6 @@ export class MemoryExtractor {
       messages,
       {
         model: this.providerFactory.activeSettings.model || '',
-        temperature: 0.1, // Low temperature for deterministic extraction
         maxTokens: 500,
       },
       chunk => {
