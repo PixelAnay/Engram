@@ -1,7 +1,6 @@
 import { Plugin, WorkspaceLeaf, TFile, TFolder, Notice } from 'obsidian';
 import { ENGRAM_VIEW_TYPE, ChatView } from './ChatView';
 import { VaultIndexer } from './indexer';
-import { EmbeddingIndex } from './embeddings';
 import { ToolExecutor } from './tools';
 import { ContextBuilder } from './context';
 import { MemoryManager } from './memory/MemoryManager';
@@ -21,13 +20,11 @@ import { backupToVault } from './backup/BackupService';
 import { readBackup, isBackupFolderName } from './backup/RestoreService';
 import { parseEntries, normalizeFact } from './memory/memoryFormat';
 import type { ChatSession, EngramSettings } from './types';
-import type { EmbeddingIndexData } from './embeddings';
 
 export default class EngramPlugin extends Plugin {
   settings!: EngramSettings;
   dataStore: PluginDataStore = new PluginDataStore(this);
   indexer!: VaultIndexer;
-  embeddingIndex!: EmbeddingIndex;
   providerFactory!: ProviderFactory;
   toolExecutor!: ToolExecutor;
   contextBuilder!: ContextBuilder;
@@ -443,9 +440,8 @@ export default class EngramPlugin extends Plugin {
 
   private initServices(): void {
     this.indexer = new VaultIndexer(this.app, this.settings);
-    this.embeddingIndex = new EmbeddingIndex(this.app, this.settings);
     this.providerFactory = new ProviderFactory(this.settings);
-    this.toolExecutor = new ToolExecutor(this.app, this.indexer, this.settings, this.embeddingIndex);
+    this.toolExecutor = new ToolExecutor(this.app, this.indexer, this.settings);
     const pluginDir = this.manifest.dir ?? `${this.app.vault.configDir}/plugins/${this.manifest.id}`;
     // Next to the chats folder, inside the plugin's own data folder
     this.memoryManager = new MemoryManager(this.app, `${pluginDir}/Memory.md`);
@@ -465,13 +461,9 @@ export default class EngramPlugin extends Plugin {
   private async buildIndexInBackground(): Promise<void> {
     const data = this.dataStore.get();
     const savedIndex = data?.index ?? null;
-    const savedEmbeds = (data?.embeddings as EmbeddingIndexData | undefined) ?? null;
 
     try {
       await this.indexer.build(savedIndex);
-
-      this.embeddingIndex.load(savedEmbeds);
-
       await this.persistIndex();
     } catch (e) {
       console.error('[Engram] Indexing error:', e);
@@ -480,10 +472,9 @@ export default class EngramPlugin extends Plugin {
 
   async persistIndex(): Promise<void> {
     const index = this.indexer.getSerializable();
-    const embeddings = this.embeddingIndex.isReady ? this.embeddingIndex.toJSON() : undefined;
     await this.dataStore.update(d => {
       d.index = index;
-      if (embeddings) d.embeddings = embeddings;
+      delete d.embeddings; // legacy semantic index from before the feature was removed
     });
   }
 
@@ -525,7 +516,6 @@ export default class EngramPlugin extends Plugin {
 
         if (file.extension === 'md') {
           this.indexer.removeFile(file.path);
-          this.embeddingIndex.removeFile(file.path);
           this.schedulePersist();
         }
       })
@@ -535,7 +525,6 @@ export default class EngramPlugin extends Plugin {
       this.app.vault.on('rename', async (file, oldPath) => {
         if (file instanceof TFile && file.extension === 'md') {
           await this.indexer.renameFile(file, oldPath);
-          this.embeddingIndex.renameFile(oldPath, file.path, file.stat.mtime);
           this.schedulePersist();
         }
       })

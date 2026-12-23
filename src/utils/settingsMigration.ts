@@ -1,7 +1,7 @@
 import type { EngramSettings } from '../types';
 
 /** Bump when a new one-time migration step is added below. */
-export const SETTINGS_VERSION = 6;
+export const SETTINGS_VERSION = 7;
 
 export interface MigrationResult {
   settings: EngramSettings;
@@ -30,17 +30,6 @@ export function migrateSettings(stored: unknown, defaults: EngramSettings): Migr
     // Old scopeMode values
     if (raw.scopeMode === 'allow') raw.scopeMode = 'allowlist';
     else if (raw.scopeMode === 'block') raw.scopeMode = 'denylist';
-
-    // Old embedding model/endpoint settings -> provider structure
-    if (!raw.embedProvider) {
-      if (raw.embeddingModel) {
-        raw.embedProvider = 'ollama';
-        if (!raw.ollamaEmbedModel) raw.ollamaEmbedModel = raw.embeddingModel;
-      } else {
-        raw.embedProvider = 'none';
-      }
-    }
-    if (raw.ollamaEmbedEndpoint && !raw.ollamaEmbedUrl) raw.ollamaEmbedUrl = raw.ollamaEmbedEndpoint;
   }
 
   const settings: EngramSettings = { ...clone(defaults), ...(raw ?? {}) };
@@ -118,6 +107,25 @@ export function migrateSettings(stored: unknown, defaults: EngramSettings): Migr
     delete loose.memoryPath;
     delete loose.autoExtractMemory;
     delete loose.showAdvancedSettings;
+  }
+
+  // v7: semantic search was removed. Drop its stored settings.
+  if (from < 7) {
+    const loose = settings as unknown as Record<string, unknown>;
+    for (const key of [
+      'embedProvider',
+      'embeddingModel',
+      'ollamaEmbedEndpoint',
+      'ollamaEmbedUrl',
+      'ollamaEmbedModel',
+      'openaiEmbedModel',
+      'openaiEmbedApiKey',
+      'customEmbedUrl',
+      'customEmbedModel',
+      'customEmbedApiKey',
+    ]) {
+      delete loose[key];
+    }
   }
 
   settings.settingsVersion = SETTINGS_VERSION;

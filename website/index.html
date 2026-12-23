@@ -4,11 +4,11 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Engram for Obsidian: a chat with a memory you own</title>
-  <meta name="description" content="Engram is a chat sidebar for Obsidian with a memory you can read and edit, search by meaning, and vault tools that stay inside limits you set." />
+  <meta name="description" content="Engram is a chat sidebar for Obsidian with a memory you can read and edit, vault search, and tools that stay inside limits you set." />
   <meta name="theme-color" content="#f7f5ef" />
   <meta name="color-scheme" content="light" />
   <meta property="og:title" content="Engram for Obsidian: a chat with a memory you own" />
-  <meta property="og:description" content="A chat sidebar for Obsidian with a memory you can read and edit, search by meaning, and vault tools that stay inside limits you set." />
+  <meta property="og:description" content="A chat sidebar for Obsidian with a memory you can read and edit, vault search, and tools that stay inside limits you set." />
   <meta property="og:type" content="website" />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' fill='%23f7f5ef'/><rect x='18' y='18' width='64' height='64' fill='none' stroke='%2317150f' stroke-width='3' stroke-dasharray='7 7'/></svg>" />
   <link rel="preload" href="assets/fonts/lexend.woff2" as="font" type="font/woff2" crossorigin />
@@ -58,7 +58,7 @@
             <span class="line"><span class="line-inner">The AI that</span></span>
             <span class="line"><span class="line-inner"><span class="mark">remembers</span> you.</span></span>
           </h1>
-          <p class="lead">A chat sidebar for Obsidian. It keeps a memory you can read and edit, finds notes by meaning, and stays inside the limits you set.</p>
+          <p class="lead">A chat sidebar for Obsidian. It keeps a memory you can read and edit, searches your notes, and stays inside the limits you set.</p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#install">Install Engram</a>
             <a class="btn btn-ghost" href="#memory">How memory works</a>
@@ -143,8 +143,8 @@
         </div>
         <div class="section-body">
           <div class="section-head reveal">
-            <h2>It finds notes by meaning.</h2>
-            <p class="lede">Ask in plain words. Engram matches notes by meaning, not just keywords, and shows the notes it used as links under your message.</p>
+            <h2>It finds the notes you need.</h2>
+            <p class="lede">Ask in plain words. Engram searches note titles, tags, front matter, and text, and shows the notes it used as links under your message.</p>
           </div>
 
           <div class="search-grid">
@@ -174,7 +174,6 @@
               <div class="model-line"><span class="mono">Aggregator</span><p>OpenRouter, one key for many models</p></div>
               <div class="model-line"><span class="mono">Custom</span><p>Any OpenAI-compatible or Anthropic API</p></div>
               <div class="model-line"><span class="mono">Picker</span><p>Models come from the list your provider returns</p></div>
-              <div class="model-line"><span class="mono">Embeddings</span><p>Ollama, OpenAI, any compatible endpoint</p></div>
             </aside>
           </div>
         </div>
@@ -375,11 +374,9 @@
                     <button type="button" class="copy-btn" data-copy-target="ollamaCmd" aria-label="Copy command">Copy</button>
                   </div>
                 </li>
-                <li><strong>Optional, recommended: semantic search.</strong> Pull <code>nomic-embed-text</code> and set it as the embedding model.</li>
-                <li><strong>Index the vault.</strong> In Settings, Engram, click Index Vault and wait for the Indexed N files notice.</li>
                 <li><strong>Open the chat.</strong> Click the brain icon in the left ribbon.</li>
               </ol>
-              <p class="quick-note">Local models and local embeddings keep everything on your machine. Cloud providers receive the chat, memory, and the notes and attachments they use.</p>
+              <p class="quick-note">Local models keep everything on your machine. Cloud providers receive the chat, memory, and the notes and attachments they use.</p>
             </div>
           </div>
         </div>
@@ -412,7 +409,7 @@
         </nav>
       </div>
       <div class="footer-bottom">
-        <span>With local models and local embeddings, nothing leaves your machine.</span>
+        <span>With local models, nothing leaves your machine.</span>
         <span>Not affiliated with Obsidian.</span>
       </div>
     </div>

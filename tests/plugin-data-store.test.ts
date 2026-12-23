@@ -25,11 +25,11 @@ describe('PluginDataStore', () => {
     await Promise.all([
       store.update(d => { d.index = { n: 1 }; }),
       store.update(d => { d.settings = { a: 2 }; }),
-      store.update(d => { d.embeddings = { e: 1 }; }),
+      store.update(d => { d.cache = { e: 1 }; }),
       store.update(d => { d.memoryState = { path: 'x' }; }),
     ]);
     expect(p.disk).toEqual({
-      settings: { a: 2 }, index: { n: 1 }, embeddings: { e: 1 }, memoryState: { path: 'x' },
+      settings: { a: 2 }, index: { n: 1 }, cache: { e: 1 }, memoryState: { path: 'x' },
     });
   });
 

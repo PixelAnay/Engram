@@ -102,18 +102,6 @@ export interface EngramSettings {
   scopeFolders: string[];
   editPermission: EditPermission;
 
-  // Embeddings
-  ollamaEmbedEndpoint: string;
-  embeddingModel: string;
-  embedProvider?: 'none' | 'ollama' | 'openai' | 'custom';
-  ollamaEmbedUrl?: string;
-  ollamaEmbedModel?: string;
-  openaiEmbedModel?: string;
-  openaiEmbedApiKey?: string;
-  customEmbedUrl?: string;
-  customEmbedModel?: string;
-  customEmbedApiKey?: string;
-
   /** Version of the settings schema; used for one-time migrations. */
   settingsVersion?: number;
 }

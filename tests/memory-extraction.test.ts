@@ -27,11 +27,26 @@ describe('settings migration', () => {
     expect(r.settings.settingsVersion).toBe(SETTINGS_VERSION);
   });
 
-  it('legacy embedding settings are migrated (they were hidden by defaults before)', () => {
-    const r = migrateSettings({ embeddingModel: 'nomic', ollamaEmbedEndpoint: 'http://h:1' }, DEFAULT_SETTINGS);
-    expect(r.settings.embedProvider).toBe('ollama');
-    expect(r.settings.ollamaEmbedModel).toBe('nomic');
-    expect(r.settings.ollamaEmbedUrl).toBe('http://h:1');
+  it('removed semantic search settings are dropped once', () => {
+    const stored = {
+      settingsVersion: 6,
+      embeddingModel: 'nomic',
+      ollamaEmbedEndpoint: 'http://h:1',
+      embedProvider: 'ollama',
+      ollamaEmbedUrl: 'http://h:2',
+      ollamaEmbedModel: 'nomic-embed-text',
+      openaiEmbedModel: 'text-embedding-3-small',
+      openaiEmbedApiKey: 'sk-x',
+      customEmbedUrl: 'http://h:3',
+      customEmbedModel: 'custom',
+      customEmbedApiKey: 'k',
+    };
+    const r = migrateSettings(stored, DEFAULT_SETTINGS);
+    for (const key of Object.keys(stored).filter(k => k !== 'settingsVersion')) {
+      expect(r.settings).not.toHaveProperty(key);
+    }
+    expect(r.settings.settingsVersion).toBe(SETTINGS_VERSION);
+    expect(r.changed).toBe(true);
   });
 
   it('does not share default arrays between loads', () => {

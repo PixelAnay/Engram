@@ -1,7 +1,7 @@
 <h1 align="center">Engram for Obsidian</h1>
 
 <p align="center">
-  A chat sidebar for Obsidian that remembers things about you, finds notes by meaning, and only touches the folders you allow.
+  A chat sidebar for Obsidian that remembers things about you, searches your notes, and only touches the folders you allow.
 </p>
 
 <p align="center">
@@ -19,7 +19,7 @@
 ## What it does
 
 - Keeps a memory of facts about you and brings it into every chat.
-- Finds notes by meaning, so a question about "times I felt disconnected" can surface a journal entry that never uses those words.
+- Searches your vault by title, tag, front matter, and note text.
 - Reads, creates, edits, moves and deletes notes for you, inside the permission you pick.
 - Works with a model on your own computer or with a cloud provider.
 
@@ -52,12 +52,6 @@ Open Settings, then Engram, then AI Provider.
 Once Engram can reach the server, the Model field fills with the models it offers. Click the field to pick one, type to filter, or type an ID yourself. The refresh button reloads the list.
 
 If you have no model yet, the easiest start is [Ollama](https://ollama.com): run `ollama pull llama3`, then choose Local AI server.
-
-## Search notes by meaning
-
-This part is optional. Under Semantic Search, pick an embedding provider (Ollama, OpenAI, or any server with an OpenAI-style `/v1/embeddings` endpoint). For Ollama, run `ollama pull nomic-embed-text` first. Then click Index Vault, and run it again after adding many notes.
-
-Notes the AI used show up as links under your message.
 
 ## Memory
 
@@ -95,7 +89,7 @@ Type `@` to link a note in your message. From the command palette you get Open E
 
 ## Privacy
 
-With a local model and local embeddings, nothing leaves your machine. With a cloud provider, that provider receives your chat, your memory and the notes used for the answer.
+With a local model, nothing leaves your machine. With a cloud provider, that provider receives your chat, your memory and the notes used for the answer.
 
 Settings and API keys are stored in `.obsidian/plugins/engram-chat/data.json`. Do not commit your `.obsidian` folder to a public repository.
 
@@ -105,9 +99,7 @@ Settings and API keys are stored in `.obsidian/plugins/engram-chat/data.json`. D
 
 **Replies arrive all at once.** Some servers block streaming from Obsidian. Engram falls back to a normal request and shows "no streaming" in the status line. Chat still works.
 
-**The AI ignores my notes.** Check that indexing finished and that your embedding server is running while you chat. Note links under your message mean notes were sent.
-
-**The index is gone after a restart.** Changing the embedding model, provider or URL clears it on purpose. Index again.
+**The AI ignores my notes.** Check that vault indexing finished, then ask it to search your notes. Note links under your message mean notes were sent.
 
 **"The model returned an empty reply".** Try another model or a simpler question. For a local model, check that it is fully loaded and has enough VRAM.
 

@@ -2,7 +2,6 @@ import { App, TFile, TFolder } from 'obsidian';
 import type { VaultIndexer } from './indexer';
 import type { EngramSettings } from './types';
 import type { ToolDefinition } from './providers/types';
-import type { EmbeddingIndex } from './embeddings';
 import type { MemoryManager } from './memory/MemoryManager';
 import { validateVaultPath, isPathAllowed, isProtectedPath } from './utils/pathUtils';
 import { showConfirmDialog } from './ui/ConfirmDialog';
@@ -334,8 +333,7 @@ export class ToolExecutor {
   constructor(
     private app: App,
     private indexer: VaultIndexer,
-    private settings: EngramSettings,
-    private embeddingIndex?: EmbeddingIndex
+    private settings: EngramSettings
   ) {}
 
   updateSettings(settings: EngramSettings): void {
@@ -472,30 +470,7 @@ export class ToolExecutor {
     const fullText = Boolean(args.full_text);
     const limit = typeof args.limit === 'number' ? Math.max(1, Math.min(args.limit, 50)) : 10;
 
-    let metaResults = this.indexer.search(query, tags, limit);
-
-    // Mix in semantic search results if available
-    if (this.embeddingIndex && this.embeddingIndex.isReady && query) {
-      try {
-        const semanticPaths = await this.embeddingIndex.search(query, limit);
-        const existing = new Set(metaResults.map(r => r.path));
-        for (const path of semanticPaths) {
-          if (!existing.has(path)) {
-            const meta = this.indexer.getNoteMeta(path);
-            if (meta) {
-              metaResults.push({
-                path: meta.path,
-                title: meta.title,
-                tags: meta.tags,
-                score: 80, // High score for semantic match
-              });
-            }
-          }
-        }
-      } catch (err) {
-        console.error('[Engram] Semantic search in toolSearchVault failed:', err);
-      }
-    }
+    const metaResults = this.indexer.search(query, tags, limit);
 
     if (fullText && query) {
       const ftResults = await this.indexer.fullTextSearch(query, limit);

@@ -216,7 +216,7 @@ export class MessageRenderer {
       }
     }
 
-    // Auto-attached notes (semantic context)
+    // Auto-attached notes
     if (msg.autoAttachedNotes && msg.autoAttachedNotes.length > 0) {
       const autoAttachedContainer = bubble.createDiv({ cls: 'engram-auto-attached-container' });
 

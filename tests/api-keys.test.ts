@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { migrateSettings, SETTINGS_VERSION } from '../src/utils/settingsMigration';
-import { getProviderApiKey, setProviderApiKey, resolveOpenAIEmbedKey } from '../src/utils/apiKeys';
+import { getProviderApiKey, setProviderApiKey } from '../src/utils/apiKeys';
 import { providerSignature } from '../src/utils/settingsSignature';
 import { ProviderFactory } from '../src/providers/ProviderFactory';
 import { DEFAULT_SETTINGS } from '../src/settings';
@@ -72,25 +72,5 @@ describe('per-provider keys', () => {
     const b = makeSettings({ activeProviderId: 'openai' });
     setProviderApiKey(b, 'sk-x');
     expect(providerSignature(a)).not.toBe(providerSignature(b));
-  });
-});
-
-describe('OpenAI embeddings key', () => {
-  it('prefers the dedicated embeddings key', () => {
-    const s = makeSettings({ activeProviderId: 'anthropic', openaiEmbedApiKey: 'sk-embed' });
-    setProviderApiKey(s, 'sk-ant');
-    expect(resolveOpenAIEmbedKey(s)).toBe('sk-embed');
-  });
-
-  it('reuses the main key only when OpenAI is the active provider', () => {
-    const s = makeSettings({ activeProviderId: 'openai', openaiEmbedApiKey: '' });
-    setProviderApiKey(s, 'sk-openai');
-    expect(resolveOpenAIEmbedKey(s)).toBe('sk-openai');
-  });
-
-  it('never sends another provider\'s key to OpenAI', () => {
-    const s = makeSettings({ activeProviderId: 'anthropic', openaiEmbedApiKey: '' });
-    setProviderApiKey(s, 'sk-ant-secret');
-    expect(resolveOpenAIEmbedKey(s)).toBe('');
   });
 });
